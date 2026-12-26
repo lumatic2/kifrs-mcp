@@ -25,7 +25,7 @@ claude mcp add kifrs -- kifrs-mcp
 
 `setup`은 한국회계기준원 공개 게시판에서 기준서 PDF를 1초 간격으로 받아 내 PC에 색인합니다. 6분쯤 걸리고 디스크를 100MB 씁니다. 끊기면 같은 명령을 다시 부르세요. 이어서 합니다.
 
-`kifrs-mcp`를 찾을 수 없다고 나오면 `uv tool update-shell`을 부르고 터미널을 새로 여세요. Windows 11에서 확인했고, 맥과 리눅스에서는 아직 확인하지 않았습니다.
+`kifrs-mcp`를 찾을 수 없다고 나오면 `uv tool update-shell`을 부르고 터미널을 새로 여세요. Windows 11, macOS 27, Ubuntu 24.04(WSL)에서 확인했습니다.
 
 이미 받아 둔 PDF가 있으면 `kifrs-mcp setup --pdf-dir <폴더>`로 색인합니다. 폴더는 `kifrs/1116/파일.pdf`, `gaap/제13장_리스/파일.pdf`, `special/5002/파일.pdf`처럼 놓여 있어야 합니다.
 

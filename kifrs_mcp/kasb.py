@@ -156,3 +156,15 @@ def download_file(session: requests.Session, ref: FileRef, out_dir: Path, *, ref
             if chunk:
                 f.write(chunk)
     return out
+
+
+def archive_pdfs(std_dir: Path) -> None:
+    """있던 PDF 를 archive/ 로 옮긴다. 같은 이름을 보관해 두었으면 뒤에 번호를 붙인다."""
+    for pdf in list(std_dir.glob("*.pdf")):
+        kept = std_dir / "archive" / pdf.name
+        kept.parent.mkdir(exist_ok=True)
+        n = 1
+        while kept.exists():
+            n += 1
+            kept = kept.with_stem(f"{pdf.stem}_{n}")
+        pdf.rename(kept)

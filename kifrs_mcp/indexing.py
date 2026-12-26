@@ -41,9 +41,7 @@ def _save_pdf(session, ref: kasb.FileRef, folder: Path, name: str, referer: str)
         if b"%PDF" not in f.read(1024):
             raise ValueError("받은 파일이 PDF 가 아니다")
     folder.mkdir(parents=True, exist_ok=True)
-    for old in folder.glob("*.pdf"):
-        (folder / "archive").mkdir(exist_ok=True)
-        old.replace(folder / "archive" / old.name)
+    kasb.archive_pdfs(folder)
     got.replace(folder / name)
 
 
