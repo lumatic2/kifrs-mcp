@@ -1,6 +1,6 @@
 [project]
 name = "kifrs-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "K-IFRS 기준서를 찾아 읽는 MCP 서버"
 readme = "README.md"
 license = "MIT"

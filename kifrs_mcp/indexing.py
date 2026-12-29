@@ -26,6 +26,9 @@ from .pdf import PARSED_DIR, find_targets, parse_pdf
 
 DELAY = 1.0        # 한국회계기준원에 요청을 보내는 간격(초)
 MAX_WORKERS = 6
+# 문단을 나누는 규칙이 바뀌면 중간 파일과 색인 기록을 함께 구분한다.
+PARSER_VERSION = 2
+INDEXED_PATH = HOME / f"indexed-v{PARSER_VERSION}.json"
 SKIPPED_PATH = HOME / "skipped.json"  # 글자를 읽을 수 없어 뺀 것 {기준서 id: PDF 이름}
 
 
@@ -164,7 +167,7 @@ def _read_all(todo: list[tuple[str, Path]]) -> tuple[dict[str, str], list[str]]:
 
 # ── setup ─────────────────────────────────────────────────────────────────
 def _parsed(std: str) -> Path:
-    return PARSED_DIR / f"{std}.json"
+    return PARSED_DIR / f"{std}.v{PARSER_VERSION}.json"
 
 
 def _indexed_since(std: dict, pdf: Path) -> bool:
@@ -186,8 +189,10 @@ def setup(pdf_dir: Path | None = None) -> int:
 
     PARSED_DIR.mkdir(parents=True, exist_ok=True)
     indexed = {s["standard"]: s for s in store.list_standards()} if index_ready() else {}
+    versions = json.loads(INDEXED_PATH.read_text(encoding="utf-8")) if INDEXED_PATH.exists() else {}
     waiting = [(std, pdf) for std, pdf in targets
-               if not (std in indexed and _indexed_since(indexed[std], pdf))]
+               if not (std in indexed and versions.get(std) == indexed[std]["ingested_at"]
+                       and _indexed_since(indexed[std], pdf))]
     unread = [(std, pdf) for std, pdf in waiting if not _already_read(_parsed(std), pdf)]
     if len(waiting) < len(targets):
         print(f"이미 색인한 기준서 {len(targets) - len(waiting)}개는 건너뛴다")
@@ -205,6 +210,12 @@ def setup(pdf_dir: Path | None = None) -> int:
             _parsed(std).unlink()
 
     total = store.list_standards() if index_ready() else []
+    if ready:
+        updated = {std for std, _ in ready}
+        versions.update({s["standard"]: s["ingested_at"] for s in total if s["standard"] in updated})
+        tmp = INDEXED_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(versions, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(INDEXED_PATH)
     skipped = {**_load_skipped(), **unreadable}
     skipped = {k: v for k, v in skipped.items() if k not in {s["standard"] for s in total}}
     SKIPPED_PATH.write_text(json.dumps(skipped, ensure_ascii=False, indent=1), encoding="utf-8")

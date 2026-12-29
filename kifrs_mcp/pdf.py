@@ -32,6 +32,7 @@ RE_PARA_ONLY = re.compile(r"^(\d+(?:\.\d+)*[A-Z]?)$")
 RE_KO_PARA = re.compile(r"^한(\d+(?:\.\d+)*[A-Z]{0,2}(?:\.\d+)*)(?:\s+(.*))?$")
 # 일반기업회계기준 실무지침: "실9.1 본문", "실9.23 본문"
 RE_PRAC_PARA = re.compile(r"^실(\d+(?:\.\d+)*[A-Z]?)(?:\s+(.*))?$")
+RE_OPINION = re.compile(r"^(소\d+(?:\.\d+)*)(?:\s+(\S.*))?$")
 # 결론도출근거: "BC1", "BC48EA", "한BC104.1", "BCE.15" 로 시작하는 줄.
 # 차례의 "BC1~BC10" 은 줄 처음이 아니라서 걸리지 않는다
 RE_BC_PARA = re.compile(r"^(한)?(BC[A-Z]?\.?\d+(?:\.\d+)*[A-Z]{0,2})(?:\s+(\S.*))?$")
@@ -138,15 +139,23 @@ RE_JOSA_START = re.compile(r"^(?:는|은|이|가|을|를|의|와|과|로|에|에
 RE_SENTENCE_END = re.compile(r"[.)）:：;；?!」』’”]$")
 
 
-def looks_like_heading(s: str) -> bool:
+def looks_like_heading(s: str, *, extended: bool = False) -> bool:
     """섹션 소제목으로 볼 만한 줄인지. 조금이라도 본문 같으면 아니라고 한다."""
-    if not s or len(s) > 30:
+    if not s or len(s) > (90 if extended else 30):
         return False
     if s[0].isdigit() or s.startswith("한") and len(s) < 4:
         return False
-    if s.endswith(_HEADING_END_BAD):
+    if extended:
+        # 제목 뒤 각주 번호는 괄호 짝 검사에서만 제외한다.
+        s = re.sub(r"(?<=[가-힣)])\d+\)$", "", s)
+    if s.endswith(_HEADING_END_BAD) and not (extended and s.endswith(("책임", "흐름", "?"))):
         return False
-    if not RE_HEADING_CHARS.match(s):
+    if extended:
+        if not re.fullmatch(r"[가-힣A-Za-z0-9\s·ㆍ‧⋅()（）&?':：,‘’“”~～∼–—/⑴-⒇㈎-㈛.\-]+", s):
+            return False
+        if not re.match(r"[가-힣A-Za-z‘“]", s) or re.search(r"다\.[^’”]|[.]{2}|\s[0-9]+$|\d,\d{3}|\s(?:IFRS|IAS)$", s):
+            return False
+    elif not RE_HEADING_CHARS.match(s):
         return False
     if not re.search(r"[가-힣]", s):
         return False
@@ -154,7 +163,7 @@ def looks_like_heading(s: str) -> bool:
     if s.count("(") != s.count(")") or s.count("（") != s.count("）"):
         return False
     # 띄어쓰기가 많으면 본문 조각일 수 있다
-    if s.count(" ") > 4:
+    if not extended and s.count(" ") > 4:
         return False
     return True
 
@@ -224,6 +233,31 @@ def parse_pages(pages: list[str], standard: str) -> list[dict]:
             if s:
                 return s
         return None
+
+    def starts_paragraph(s: str | None, *, strict: bool = False) -> bool:
+        if not s:
+            return False
+        if ((current_appendix == "BC" and RE_DOIN_PARA.match(s))
+                or (gaap_mode and RE_PRAC_PARA.match(s))):
+            # 실무지침 차례는 번호와 표 안의 낱말 조각이 번갈아 나온다.
+            return bool(current and current._buf and current._buf[-1].endswith("."))
+        if strict:
+            if RE_KO_PARA.match(s) or (not gaap_mode and RE_BC_PARA.match(s)):
+                return True
+            if standard.startswith("gaap_") and RE_OPINION.match(s):
+                return True
+            if current_appendix:
+                m = RE_APP_PARA_INLINE.match(s) or RE_APP_PARA_ONLY.match(s)
+                return bool(m and m[1] == current_appendix)
+            if not gaap_mode:
+                return bool(RE_PARA_INLINE.match(s) or RE_PARA_ONLY.match(s))
+        return bool(
+            RE_PARA_INLINE.match(s) or RE_PARA_ONLY.match(s) or RE_KO_PARA.match(s)
+            or (not gaap_mode and RE_BC_PARA.match(s))
+            or RE_GAAP_PARA_INLINE.match(s) or RE_GAAP_SUB_INLINE.match(s)
+            or (current_appendix and RE_APP_PARA_INLINE.match(s))
+            or (standard.startswith("gaap_") and RE_OPINION.match(s))
+        )
 
     for i, (line, page_idx) in enumerate(flat):
         if not line.strip():
@@ -295,6 +329,15 @@ def parse_pages(pages: list[str], standard: str) -> list[dict]:
             rest = m_ko.group(2)
             if rest:
                 current._buf.append(rest)
+            continue
+
+        if standard.startswith("gaap_") and (opinion := RE_OPINION.match(stripped)):
+            flush()
+            current_section = pending_section or "소수의견"
+            pending_section = None
+            current = Paragraph(no=opinion[1], appendix="소수의견", page=page_idx, section=current_section)
+            if opinion[2]:
+                current._buf.append(opinion[2])
             continue
 
         # 실무지침 "실N.M 본문"
@@ -377,40 +420,48 @@ def parse_pages(pages: list[str], standard: str) -> list[dict]:
                 continue
 
         # 소제목처럼 보이는 줄은 다음 글 줄이 문단 번호로 시작할 때만 소제목이다
-        if looks_like_heading(stripped):
-
-            def _next_is_para(nxt: str | None) -> bool:
-                return bool(
-                    nxt
-                    and (
-                        RE_PARA_INLINE.match(nxt)
-                        or RE_PARA_ONLY.match(nxt)
-                        or RE_KO_PARA.match(nxt)
-                        or (not gaap_mode and RE_BC_PARA.match(nxt))
-                        or RE_GAAP_PARA_INLINE.match(nxt)
-                        or RE_GAAP_SUB_INLINE.match(nxt)
-                        or (current_appendix and RE_APP_PARA_INLINE.match(nxt))
-                    )
-                )
-
+        if starts_paragraph(nxt := next_nonempty(i)):
             # 지금 문단의 마지막 두 줄. 이 줄이 앞 문장에서 이어지는지 가린다
             last_buf = current._buf[-1].strip() if (current and current._buf) else ""
             before_last = (
                 current._buf[-2].strip() if (current and len(current._buf) >= 2) else ""
             )
 
-            # 두 줄로 갈린 소제목: 앞줄이 30자를 넘어 본문에 붙었다. 앞줄이 소제목 글자로만 되어 있고
-            # 문장이 끝나지 않았는데 그 앞줄은 끝난 문장이면 두 줄을 하나로 합친다
+            # 열거 항목은 마침표가 없다. 그 다음 줄 전체가 참조 범위를 단 제목인지 본다.
+            after_list = bool(RE_SUBCLAUSE_START.match(last_buf) and re.fullmatch(
+                r".{4,}[(（]문단\s*[A-Z한]*\d[^)]*[~～∼][^)]*[)）]", stripped
+            ))
+            boundary = bool(current and current._buf and starts_paragraph(nxt, strict=True))
+            opinion_title = standard.startswith("gaap_") and stripped.endswith("소수의견")
+            # 폭을 채운 두 줄과 참조로 끝나는 셋째 줄이 한 제목인 경우
+            if (boundary and len(current._buf) >= 3 and current._buf[-3].endswith(".")
+                    and len(before_last) >= 25 and len(last_buf) >= 25
+                    and not RE_SENTENCE_END.search(last_buf) and before_last.endswith(",")
+                    and "(문단" in stripped
+                    and looks_like_heading(before_last + last_buf + stripped, extended=True)):
+                current_section = pending_section = before_last + last_buf + stripped
+                del current._buf[-2:]
+                flush()
+                continue
+
+            # 두 줄로 갈린 제목은 앞 문장의 마지막 줄까지 삼키지 않게 한다.
             if (
                 last_buf
-                and 25 <= len(last_buf) <= 40  # 폭을 다 채운 줄만. 짧은 상위 소제목과는 합치지 않는다
+                and 25 <= len(last_buf) <= 45  # 폭을 다 채운 줄만. 짧은 상위 소제목과는 합치지 않는다
                 and len(last_buf + stripped) <= 60
-                and RE_HEADING_CHARS.match(last_buf)
+                and not RE_SUBCLAUSE_START.match(last_buf)
                 and not last_buf.endswith(_HEADING_END_BAD)
                 and not RE_SENTENCE_END.search(last_buf)
                 and re.search(r"[가-힣]", last_buf)
-                and (not before_last or RE_SENTENCE_END.search(before_last))
-                and _next_is_para(next_nonempty(i))
+                and before_last
+                and not opinion_title
+                and last_buf.count(":") + stripped.count(":") <= 1
+                and (
+                    (RE_SENTENCE_END.search(before_last) and RE_HEADING_CHARS.match(last_buf)
+                     and looks_like_heading(stripped))
+                    or (boundary and (before_last.endswith(".") or looks_like_heading(before_last))
+                        and looks_like_heading(last_buf + stripped, extended=True))
+                )
             ):
                 joined = last_buf + stripped
                 current._buf.pop()
@@ -423,11 +474,17 @@ def parse_pages(pages: list[str], standard: str) -> list[dict]:
             mid_sentence = (
                 last_buf and len(last_buf) >= 30 and not RE_SENTENCE_END.search(last_buf)
             )
+            # 긴 제목과 문단 범위는 앞 문장이 끝났거나 명시적인 참조가 있을 때만 허용한다.
+            parent = (boundary and before_last.endswith(".") and looks_like_heading(last_buf)
+                      and not re.search(r"\d$", last_buf) and not RE_JOSA_START.match(last_buf))
+            extended = boundary and (last_buf.endswith(".") or after_list or opinion_title or parent)
             if (
-                not mid_sentence
+                (not mid_sentence or (extended and (after_list or opinion_title)))
                 and not RE_JOSA_START.match(stripped)
-                and _next_is_para(next_nonempty(i))
+                and (looks_like_heading(stripped) or (extended and looks_like_heading(stripped, extended=True)))
             ):
+                if parent:
+                    stripped = f"{current._buf.pop().strip()} > {stripped}"
                 flush()
                 current_section = stripped
                 pending_section = stripped
