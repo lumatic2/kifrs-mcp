@@ -4,7 +4,6 @@
 """
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -46,7 +45,7 @@ def _conn() -> sqlite3.Connection:
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS standard (
     id               TEXT PRIMARY KEY,   -- '1115', '1116', ...
-    source           TEXT,               -- 원본 PDF 파일명
+    source           TEXT,               -- 받은 파일의 이름
     total_paragraphs INTEGER,
     parsed_at        TEXT,
     ingested_at      TEXT
@@ -57,7 +56,6 @@ CREATE TABLE IF NOT EXISTS paragraph (
     no          TEXT NOT NULL,           -- '5', '한4.1', 'B5', '부록A'
     appendix    TEXT,                    -- 부록의 글자 'A', 딸린 글의 이름 'BC' / '적용사례' / '참고사항' / '실무지침' / '소수의견', 본문이면 NULL
     ko_added    INTEGER NOT NULL DEFAULT 0,
-    page        INTEGER,
     section     TEXT,
     body        TEXT NOT NULL,
     ord         INTEGER NOT NULL,        -- 파일 안의 순서. 앞뒤 문단을 읽을 때 쓴다
@@ -84,14 +82,9 @@ def init_db() -> None:
 
 
 # ── 넣기 ──────────────────────────────────────────────────────────────────
-def upsert_from_json(path: Path, *, rebuild_fts: bool = True) -> dict[str, Any]:
-    """PDF 를 읽어 만든 JSON 한 개를 standard 와 paragraph 테이블에 넣는다.
-
-    rebuild_fts=False 면 단어 색인을 이 기준서 몫만 고친다. 여러 권을 이어 넣을 때 빠르다.
-    """
-    data = json.loads(path.read_text(encoding="utf-8"))
-    std = str(data["standard"])
-    paragraphs = data.get("paragraphs", [])
+def upsert(data: dict[str, Any]) -> str:
+    """기준서 하나를 나눈 것(paragraphs.read)을 넣고 그 시각을 돌려준다. 있던 것은 통째로 바꾼다."""
+    std = data["standard"]
     now = datetime.now().isoformat(timespec="seconds")
 
     with _conn() as conn:
@@ -105,44 +98,31 @@ def upsert_from_json(path: Path, *, rebuild_fts: bool = True) -> dict[str, Any]:
                 parsed_at=excluded.parsed_at,
                 ingested_at=excluded.ingested_at
             """,
-            (std, data.get("source"), data.get("total_paragraphs", len(paragraphs)),
-             data.get("parsed_at"), now),
+            (std, data["source"], data["total_paragraphs"], data["parsed_at"], now),
         )
-        if rebuild_fts:
-            conn.execute("DELETE FROM paragraph WHERE standard=?", (std,))
-        else:
-            _delete_paragraphs(conn, std)
+        _delete_paragraphs(conn, std)
         # 같은 번호가 또 나오면(되풀이되는 부록 제목 등) 뒤에 #2, #3 을 붙인다
         seen: dict[str, int] = {}
         rows = []
-        for i, p in enumerate(paragraphs):
+        for i, p in enumerate(data["paragraphs"]):
             no = p["no"]
             seen[no] = seen.get(no, 0) + 1
             if seen[no] > 1:
                 no = f"{no}#{seen[no]}"
-            rows.append((
-                std, no, p.get("appendix"),
-                1 if p.get("ko_added") else 0,
-                p.get("page"), p.get("section"),
-                p.get("body") or "", i,
-            ))
+            rows.append((std, no, p["appendix"], int(p["ko_added"]), p["section"], p["body"], i))
         conn.executemany(
             """
-            INSERT INTO paragraph (standard, no, appendix, ko_added, page, section, body, ord)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO paragraph (standard, no, appendix, ko_added, section, body, ord)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             rows,
         )
-        if rebuild_fts:
-            # 단어 색인은 본문을 따로 갖지 않으므로 통째로 다시 만든다
-            conn.execute("INSERT INTO paragraph_fts(paragraph_fts) VALUES('rebuild')")
-        else:
-            conn.execute(
-                "INSERT INTO paragraph_fts(rowid, standard, no, section, body)"
-                " SELECT rowid, standard, no, section, body FROM paragraph WHERE standard=?",
-                (std,),
-            )
-    return {"standard": std, "paragraphs": len(paragraphs)}
+        conn.execute(
+            "INSERT INTO paragraph_fts(rowid, standard, no, section, body)"
+            " SELECT rowid, standard, no, section, body FROM paragraph WHERE standard=?",
+            (std,),
+        )
+    return now
 
 
 def _delete_paragraphs(conn: sqlite3.Connection, standard: str) -> None:
@@ -162,10 +142,13 @@ def drop_standard(standard: str) -> None:
 
 
 # ── 읽기 ──────────────────────────────────────────────────────────────────
+COLUMNS = "standard, no, appendix, ko_added, section, body, ord"
+
+
 def get_paragraph(standard: str, no: str) -> dict[str, Any] | None:
     with _conn() as conn:
         row = conn.execute(
-            "SELECT * FROM paragraph WHERE standard=? AND no=?", (standard, no)
+            f"SELECT {COLUMNS} FROM paragraph WHERE standard=? AND no=?", (standard, no)
         ).fetchone()
         return dict(row) if row else None
 
@@ -239,7 +222,7 @@ def search_fts(query: str, standard: str | None = None, limit: int = 20, *, rule
         rows = []
         if match_str:
             q = """
-                SELECT p.standard, p.no, p.appendix, p.section, p.page,
+                SELECT p.standard, p.no, p.appendix, p.section,
                        snippet(paragraph_fts, 3, '[', ']', '…', 16) AS snippet
                 FROM paragraph_fts
                 JOIN paragraph p ON p.rowid = paragraph_fts.rowid
@@ -264,7 +247,7 @@ def search_fts(query: str, standard: str | None = None, limit: int = 20, *, rule
         if not terms:
             return []
         where = " OR ".join("body LIKE ?" for _ in terms)
-        like_q = f"SELECT standard, no, appendix, section, page, body FROM paragraph WHERE ({where})"
+        like_q = f"SELECT standard, no, appendix, section, body FROM paragraph WHERE ({where})"
         like_params: list[Any] = [f"%{t}%" for t in terms]
         if standard:
             like_q += " AND standard=?"
@@ -281,7 +264,6 @@ def search_fts(query: str, standard: str | None = None, limit: int = 20, *, rule
         return [{
             "standard": r["standard"], "no": r["no"],
             "appendix": r["appendix"], "section": r["section"],
-            "page": r["page"],
             "snippet": _like_snippet(r["body"] or "", probe),
         } for _, r, probe in scored[:limit]]
 
@@ -295,7 +277,7 @@ def get_context(standard: str, no: str, around: int = 2) -> list[dict[str, Any]]
             return []
         lo, hi = row["ord"] - around, row["ord"] + around
         rows = conn.execute(
-            "SELECT * FROM paragraph WHERE standard=? AND ord BETWEEN ? AND ? ORDER BY ord",
+            f"SELECT {COLUMNS} FROM paragraph WHERE standard=? AND ord BETWEEN ? AND ? ORDER BY ord",
             (standard, lo, hi),
         ).fetchall()
         return [dict(r) for r in rows]
@@ -323,10 +305,11 @@ def list_standards() -> list[dict[str, Any]]:
 
 
 def list_sections(standard: str) -> list[dict[str, Any]]:
+    """절의 차례. MIN 이 하나뿐인 SQLite 질의에서 no 는 ord 가 가장 작은 줄, 곧 절의 첫 문단의 것이다."""
     with _conn() as conn:
         rows = conn.execute(
             """
-            SELECT appendix, section, COUNT(*) AS paragraph_count, MIN(no) AS first_no
+            SELECT appendix, section, COUNT(*) AS paragraph_count, no AS first_no, MIN(ord) AS ord
             FROM paragraph
             WHERE standard=?
             GROUP BY appendix, section
@@ -334,4 +317,4 @@ def list_sections(standard: str) -> list[dict[str, Any]]:
             """,
             (standard,),
         ).fetchall()
-        return [dict(r) for r in rows]
+        return [{k: r[k] for k in ("appendix", "section", "paragraph_count", "first_no")} for r in rows]

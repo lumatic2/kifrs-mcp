@@ -1,4 +1,4 @@
-"""자료(PDF, 색인)를 두는 자리.
+"""자료(기준서 파일, 색인)를 두는 자리.
 
 이 레포(`kifrs`)는 `<레포>/data`, 설치판(`kifrs_mcp`)은 `~/.kifrs-mcp` 를 쓴다.
 환경변수 `KIFRS_HOME` 이 있으면 둘 다 그곳을 쓴다.
@@ -23,10 +23,10 @@ STANDARDS_DIR = HOME / "standards"
 DRIFT_DIR = HOME / "drift"
 
 
-def is_pdf(name: str) -> bool:
-    """기준서 파일의 이름인지. 특수분야 세 권은 PDF 여러 개를 묶은 "…(PDF).zip" 으로 올라와 있다."""
-    return name.lower().endswith((".pdf", "(pdf).zip"))
+def is_hwp(name: str) -> bool:
+    """기준서 파일의 이름인지. 특수분야 세 권은 한글 파일 여러 개를 묶은 "…(HWP).zip" 으로 올라와 있다."""
+    return name.lower().endswith((".hwp", "(hwp).zip"))
 
 
-def pdf_files(folder: Path) -> list[Path]:
-    return sorted(p for p in folder.glob("*") if is_pdf(p.name))
+def hwp_files(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.glob("*") if is_hwp(p.name))

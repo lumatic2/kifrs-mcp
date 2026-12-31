@@ -4,8 +4,8 @@ from __future__ import annotations
 from . import store
 from .paths import HOME
 
-# 문단을 나누는 규칙이 바뀌면 올린다. 중간 파일과 색인 기록의 이름에 들어가, 다음 setup 이 PDF 를 다시 읽는다
-PARSER_VERSION = 4
+# 문단을 나누는 규칙이 바뀌면 올린다. 색인 기록의 이름에 들어가, 다음 setup 이 받아 둔 파일을 다시 읽는다
+PARSER_VERSION = 5
 INDEXED_PATH = HOME / f"indexed-v{PARSER_VERSION}.json"
 
 NO_INDEX = "아직 색인이 없습니다. 터미널에서 `uvx kifrs-mcp setup` 을 먼저 실행하세요."

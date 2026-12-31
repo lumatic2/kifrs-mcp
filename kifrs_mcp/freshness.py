@@ -15,7 +15,7 @@ STATUS_PATH = DRIFT_DIR / "status.json"
 EVERY = timedelta(days=1)
 RETRY = timedelta(hours=1)  # 게시판을 읽지 못했을 때
 OUTDATED = "게시판의 지금 판과 다르다. 터미널에서 `uvx kifrs-mcp setup` 을 다시 실행하면 바뀐 것만 새로 받는다."
-REREAD = "옛 버전이 만든 색인이라 빠진 글이 있다. 터미널에서 `uvx kifrs-mcp setup` 을 다시 실행하면 받아 둔 PDF 를 다시 읽는다."
+REREAD = "색인을 만들다 멈췄거나 옛 버전이 만든 것이라 빠지거나 잘못 나뉜 글이 있다. 터미널에서 `uvx kifrs-mcp setup` 을 다시 실행한다."
 
 _tried: datetime | None = None
 
@@ -72,13 +72,10 @@ def label(found, year: int | None, status: dict):
     """찾은 문단마다 어느 날의 판인지, 새 판이 나왔거나 색인이 옛 버전의 것인지를 붙인다."""
     reread = not INDEXED_PATH.exists()
     for row in found if isinstance(found, list) else [found] if found else []:
+        if day := PAST[year]["as_of"] if year else status.get("as_of", {}).get(row["standard"]):
+            row["as_of"] = day
         if reread:
             row["outdated"] = REREAD
-        if year:
-            row["as_of"] = PAST[year]["as_of"]
-            continue
-        if day := status.get("as_of", {}).get(row["standard"]):
-            row["as_of"] = day
-        if row["standard"] in status.get("outdated", []):
+        elif not year and row["standard"] in status.get("outdated", []):
             row["outdated"] = OUTDATED
     return found

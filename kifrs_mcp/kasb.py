@@ -1,4 +1,4 @@
-"""한국회계기준원 공개 게시판에서 기준서 목록과 PDF 파일을 가져온다.
+"""한국회계기준원 공개 게시판에서 기준서 목록과 한글 파일을 가져온다.
 
 목록 화면에 기준서마다 지금 시행 중인 파일이 함께 적혀 있다. 그 파일 번호로 내려받는다.
 """
@@ -11,9 +11,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote
 
+import olefile
 import requests
 
-from .paths import is_pdf, pdf_files
+from .paths import hwp_files, is_hwp
 
 BASE = "https://www.kasb.or.kr"
 
@@ -34,7 +35,6 @@ class FileRef:
     file_no: str
     file_seq: str
     filename: str   # 링크의 title 속성에 적힌 이름
-    ext: str        # "pdf" | "hwp" | "zip"
 
 
 @dataclass
@@ -71,12 +71,9 @@ def read_page(r: requests.Response) -> str:
 
 
 def read_files(page: str) -> list[FileRef]:
-    """화면에 걸린 파일. title 속성은 "다운로드 하려면 클릭하세요 <파일명>.pdf" 꼴이라 끝의 이름만 남긴다."""
-    refs = []
-    for title, file_no, file_seq in _FILE_RE.findall(page):
-        name = html.unescape(title).split()[-1]
-        refs.append(FileRef(file_no, file_seq, name, name.rpartition(".")[2].lower()))
-    return refs
+    """화면에 걸린 파일. title 속성은 "다운로드 하려면 클릭하세요 <파일명>.hwp" 꼴이라 끝의 이름만 남긴다."""
+    return [FileRef(file_no, file_seq, html.unescape(title).split()[-1])
+            for title, file_no, file_seq in _FILE_RE.findall(page)]
 
 
 def fetch_list(session: requests.Session, category: str) -> list[Standard]:
@@ -102,15 +99,15 @@ def _first_number(name: str) -> str | None:
     return m.group(1) if m else None
 
 
-def current_pdf(std: Standard) -> FileRef | None:
-    """그 기준서의 PDF. PDF 가 따로 없으면 PDF 를 묶은 압축 파일을 고른다.
+def current_file(std: Standard) -> FileRef | None:
+    """그 기준서의 한글 파일.
 
-    이름에 다른 기준서의 번호가 적힌 것은 고르지 않는다. 제1118호에는 그것이 대신하는 제1001호의
-    옛 PDF 가 앞에 함께 걸려 있다(2026-12-31).
+    한 기준서에 파일이 여럿 걸리기도 한다. 제1118호에는 그것이 대신하는 제1001호의 옛 파일과 다른 기준서를
+    고친 목록이 앞에 함께 있다(2026-12-31). 이름에 다른 번호가 적힌 것은 빼고 "시행중" 이 적힌 것을 먼저 고른다.
     """
     own = _first_number(std.title)
-    mine = [ref for ref in std.files if is_pdf(ref.filename) and (own is None or _first_number(ref.filename) in (own, None))]
-    return min(mine, key=lambda ref: ref.ext != "pdf", default=None)
+    mine = [ref for ref in std.files if is_hwp(ref.filename) and (own is None or _first_number(ref.filename) in (own, None))]
+    return min(mine, key=lambda ref: not ref.filename.startswith("시행중"), default=None)
 
 
 # ── 내려받기 ──────────────────────────────────────────────────────────────
@@ -161,31 +158,29 @@ def download_file(session: requests.Session, ref: FileRef, out_dir: Path, *, ref
     return out
 
 
-def replace_pdf(session: requests.Session, ref: FileRef, category: str, std_dir: Path) -> Path:
-    """받아서 PDF 인지 본 뒤 기준서 폴더에 둔다. 있던 PDF 는 archive/ 로 간다."""
+def replace_file(session: requests.Session, ref: FileRef, category: str, std_dir: Path) -> Path:
+    """받아서 한글 파일인지 본 뒤 기준서 폴더에 둔다. 있던 것은 archive/ 로 간다."""
     incoming = std_dir / ".incoming"
     if incoming.exists():  # 앞서 끊긴 조각
         for old in incoming.iterdir():
             old.unlink()
     got = download_file(session, ref, incoming, referer=CATEGORIES[category]["list"])
-    with got.open("rb") as f:
-        whole = zipfile.is_zipfile(f) if ref.ext == "zip" else b"%PDF" in f.read(1024)
-    if not whole:
-        raise ValueError("받은 파일이 PDF 가 아니다")
-    archive_pdfs(std_dir)
+    if not (olefile.isOleFile(got) or zipfile.is_zipfile(got)):
+        raise ValueError("받은 파일이 한글 파일이 아니다")
+    archive_files(std_dir)
     # 게시판과 견줄 때 쓰는 이름으로 둔다. 받은 파일의 이름은 문장 부호가 다를 수 있다
     got = got.replace(std_dir / safe_filename(ref.filename))
     incoming.rmdir()
     return got
 
 
-def archive_pdfs(std_dir: Path) -> None:
-    """있던 PDF 를 archive/ 로 옮긴다. 같은 이름을 보관해 두었으면 뒤에 번호를 붙인다."""
-    for pdf in pdf_files(std_dir):
-        kept = std_dir / "archive" / pdf.name
+def archive_files(std_dir: Path) -> None:
+    """있던 한글 파일을 archive/ 로 옮긴다. 같은 이름을 보관해 두었으면 뒤에 번호를 붙인다."""
+    for old in hwp_files(std_dir):
+        kept = std_dir / "archive" / old.name
         kept.parent.mkdir(exist_ok=True)
         n = 1
         while kept.exists():
             n += 1
-            kept = kept.with_stem(f"{pdf.stem}_{n}")
-        pdf.rename(kept)
+            kept = kept.with_stem(f"{old.stem}_{n}")
+        old.rename(kept)

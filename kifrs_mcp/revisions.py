@@ -1,12 +1,12 @@
-"""게시판의 현행 PDF 와 색인한 기준서를 견준다.
+"""게시판의 현행 파일과 색인한 기준서를 견준다.
 
-색인에는 받은 PDF 의 파일 이름이 남아 있고 그 이름에는 개정 정보가 들어 있다. 이름이 달라졌거나,
+색인에는 받은 파일의 이름이 남아 있고 그 이름에는 개정 정보가 들어 있다. 이름이 달라졌거나,
 이름은 같아도 게시판의 파일 번호가 지난번에 적어 둔 것과 다르면 바뀐 것으로 본다.
 
 리포트의 drifts 는 색인한 기준서 가운데 바뀐 것이고 kind 로 까닭을 나눈다.
   filename_changed  게시판의 파일 이름이 색인한 것과 다르다
   fileref_changed   이름은 같고 파일 번호가 지난번과 다르다
-  fetch_empty       게시판에 PDF 가 없다
+  fetch_empty       게시판에 한글 파일이 없다
 same 은 색인한 것과 게시판의 것이 같은 기준서, uncovered 는 게시판에는 있고 색인에는 없는 항목,
 db_unmatched 는 색인에는 있고 게시판에는 없는 기준서다.
 """
@@ -47,7 +47,7 @@ def _id_candidates(category: str, std: kasb.Standard) -> list[str]:
 
 
 def load_local(db_path: Path = DB_PATH) -> dict[str, str]:
-    """색인한 기준서마다의 PDF 파일 이름 {id: source}."""
+    """색인한 기준서마다의 파일 이름 {id: source}."""
     if not db_path.exists():
         raise FileNotFoundError(f"색인이 없다: {db_path}")
     with sqlite3.connect(db_path) as db:
@@ -55,7 +55,7 @@ def load_local(db_path: Path = DB_PATH) -> dict[str, str]:
 
 
 def fetch_current(categories: list[str], *, only: str | None = None) -> tuple[list[dict], list[str]]:
-    """게시판에서 종류별 기준서 목록과 현행 PDF 를 모아 (entries, errors) 를 돌려준다. 요청은 종류마다 하나다.
+    """게시판에서 종류별 기준서 목록과 현행 파일을 모아 (entries, errors) 를 돌려준다. 요청은 종류마다 하나다.
 
     entry 의 키는 category, number, seq, title, filename, file_no, file_seq 다.
     """
@@ -74,7 +74,7 @@ def fetch_current(categories: list[str], *, only: str | None = None) -> tuple[li
         if only:
             standards = [s for s in standards if s.number.startswith(only)]
         for std in standards:
-            ref = kasb.current_pdf(std)
+            ref = kasb.current_file(std)
             entries.append({
                 "category": category,
                 "number": std.number,
@@ -133,11 +133,11 @@ def compare(
         matched += 1
         if e["filename"] is None:
             drifts.append({**base, "kind": "fetch_empty", "db_source": local[db_id],
-                           "detail": "게시판에 PDF 가 없다"})
+                           "detail": "게시판에 한글 파일이 없다"})
             continue
         if local[db_id] != e["filename"]:
             drifts.append({**base, "kind": "filename_changed", "db_source": local[db_id],
-                           "detail": "PDF 의 파일 이름이 다르다. 개정됐을 수 있으니 이 기준서를 갱신한다"})
+                           "detail": "파일 이름이 다르다. 개정됐을 수 있으니 이 기준서를 갱신한다"})
             continue
         prev = prev_entries.get(f"{e['category']}:{e['number']}")
         if prev and (prev.get("file_no"), prev.get("file_seq")) != (e["file_no"], e["file_seq"]):
