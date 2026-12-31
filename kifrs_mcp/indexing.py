@@ -21,15 +21,12 @@ from pathlib import Path
 
 from . import freshness, kasb, revisions, store
 from .editions import PAST
-from .index_state import NO_INDEX, index_ready
+from .index_state import INDEXED_PATH, NO_INDEX, PARSER_VERSION, index_ready
 from .paths import HOME, STANDARDS_DIR
 from .pdf import PARSED_DIR, find_targets, parse_pdf
 
 DELAY = 1.0        # 한국회계기준원에 요청을 보내는 간격(초)
 MAX_WORKERS = 6
-# 문단을 나누는 규칙이 바뀌면 중간 파일과 색인 기록을 함께 구분한다.
-PARSER_VERSION = 3
-INDEXED_PATH = HOME / f"indexed-v{PARSER_VERSION}.json"
 SKIPPED_PATH = HOME / "skipped.json"  # 글자를 읽을 수 없어 뺀 것 {기준서 id: PDF 이름}
 
 
@@ -50,7 +47,7 @@ def _fetch(session, entries: list[dict], base: Path, refs: dict[str, dict], name
             if (folder / entry["filename"]).exists() and same_ref:
                 print(f"{label}: 이미 있다")
             else:
-                ref = kasb.FileRef(entry["file_no"], entry["file_seq"], entry["filename"], "pdf")
+                ref = kasb.FileRef(entry["file_no"], entry["file_seq"], entry["filename"], entry["filename"].rpartition(".")[2])
                 kasb.replace_pdf(session, ref, entry["category"], folder)
                 time.sleep(DELAY)
                 print(f"{label}: 받았다")

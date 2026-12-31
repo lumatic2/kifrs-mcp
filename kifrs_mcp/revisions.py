@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import kasb
+from .editions import PAST
 from .paths import DB_PATH, DRIFT_DIR
 
 SNAPSHOT_PATH = DRIFT_DIR / "snapshot.json"
@@ -90,6 +91,12 @@ def load_snapshot(path: Path = SNAPSHOT_PATH) -> dict:
     if path.exists():
         return json.loads(path.read_text(encoding="utf-8"))
     return {}
+
+
+def titles() -> dict[str, str]:
+    """파일 이름마다의 기준서 제목. 특수분야의 압축 파일은 이름만으로 무슨 기준서인지 알 수 없다."""
+    entries = [*load_snapshot().get("entries", {}).values(), *(e for past in PAST.values() for e in past["entries"])]
+    return {e["filename"]: e["title"] for e in entries}
 
 
 def save_snapshot(entries: list[dict], path: Path = SNAPSHOT_PATH) -> None:

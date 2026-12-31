@@ -21,3 +21,12 @@ else:
 DB_PATH = HOME / "kifrs.db"
 STANDARDS_DIR = HOME / "standards"
 DRIFT_DIR = HOME / "drift"
+
+
+def is_pdf(name: str) -> bool:
+    """기준서 파일의 이름인지. 특수분야 세 권은 PDF 여러 개를 묶은 "…(PDF).zip" 으로 올라와 있다."""
+    return name.lower().endswith((".pdf", "(pdf).zip"))
+
+
+def pdf_files(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.glob("*") if is_pdf(p.name))

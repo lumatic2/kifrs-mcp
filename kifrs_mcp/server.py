@@ -8,7 +8,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
-from . import __version__, editions, freshness, store
+from . import __version__, editions, freshness, revisions, store
 from .index_state import NO_INDEX, index_ready
 
 # 읽기 전용 표시가 없으면 codex 가 승인 없이 부르지 못한다
@@ -20,7 +20,10 @@ mcp = FastMCP("kifrs", version=__version__, instructions="""\
 기준서는 회계연도에 따라 판이 다르다. year 에 회계연도가 시작한 해를 넣으면 그해 판을 읽고, 비우면 지금 시행 중인 판을 읽는다. \
 2026년에 시작한 회계연도를 결산하면 year=2026 이다. 2027년에 시작하는 회계연도부터는 제1118호가 제1001호를 대신한다. \
 어느 회계연도인지에 따라 답이 달라지면 먼저 묻고, 답에 어느 해의 판인지 밝힌다. \
-결과의 as_of 는 그 글이 시행 중인 것을 게시판에서 마지막으로 확인한 날이다. outdated 가 붙어 있으면 새 판이 나온 것이니 사용자에게 알린다.""")
+결과의 as_of 는 그 글이 시행 중인 것을 게시판에서 마지막으로 확인한 날이다. outdated 가 붙어 있으면 그 내용을 사용자에게 알린다.
+
+결과의 appendix 가 비었으면 본문이고 A, B 처럼 글자 하나면 부록이다. BC(결론도출근거), 적용사례, 참고사항, 실무지침, 소수의견은 \
+본문에 딸린 글이라, 근거로 댈 때 그렇다고 밝힌다.""")
 
 Year = Annotated[int | None, Field(description="회계연도가 시작한 해. 비우면 지금 시행 중인 판")]
 
@@ -53,9 +56,10 @@ def _elsewhere(standard: str, here: int | None) -> str:
 
 @mcp.tool(output_schema=None, annotations=READ_ONLY)
 def list_standards(year: Year = None) -> list[dict]:
-    """기준서 목록. K-IFRS 는 1116 처럼, 일반기업회계기준은 gaap_18 처럼 부른다."""
+    """기준서 목록. K-IFRS 는 1116, 일반기업회계기준은 gaap_18, 특수분야는 special_5003 처럼 부른다."""
     with _edition(year) as label:
-        return label(store.list_standards())
+        titles = revisions.titles()
+        return label([{"standard": s["standard"], "title": titles.get(s["source"]), **s} for s in store.list_standards()])
 
 
 @mcp.tool(output_schema=None, annotations=READ_ONLY)

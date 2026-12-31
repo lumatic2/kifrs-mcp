@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS standard (
 CREATE TABLE IF NOT EXISTS paragraph (
     standard    TEXT NOT NULL,
     no          TEXT NOT NULL,           -- '5', '한4.1', 'B5', '부록A'
-    appendix    TEXT,                    -- 'A' / 'B' / 'C' / NULL(본문)
+    appendix    TEXT,                    -- 부록의 글자 'A', 딸린 글의 이름 'BC' / '적용사례' / '참고사항' / '실무지침' / '소수의견', 본문이면 NULL
     ko_added    INTEGER NOT NULL DEFAULT 0,
     page        INTEGER,
     section     TEXT,
@@ -221,11 +221,16 @@ def extract_keywords(query: str) -> list[str]:
     return out
 
 
-def search_fts(query: str, standard: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+# 규정이 아니라 배경과 보기를 적은 글. 본문, 부록, 실무지침보다 뒤에 둔다
+_ASIDE = "IFNULL(appendix IN ('BC', '적용사례', '참고사항', '소수의견'), 0)"
+
+
+def search_fts(query: str, standard: str | None = None, limit: int = 20, *, rules_first: bool = True) -> list[dict[str, Any]]:
     """본문 검색. 검색어의 키워드 가운데 하나라도 맞는 문단을 bm25 순으로 돌려준다.
 
     단어 색인은 세 글자보다 짧은 말을 찾지 못하므로, 결과가 없으면 본문을 LIKE 로 훑는다.
     """
+    aside = f"{_ASIDE} * {int(rules_first)}"
     keywords = extract_keywords(query)
     fts_terms = [k for k in keywords if len(k) >= 3]
     match_str = " OR ".join(f'"{k}"' for k in fts_terms) if fts_terms else None
@@ -244,7 +249,8 @@ def search_fts(query: str, standard: str | None = None, limit: int = 20) -> list
             if standard:
                 q += " AND p.standard=?"
                 params.append(standard)
-            q += " ORDER BY rank LIMIT ?"   # rank 는 bm25 라 드문 단어에 무게를 둔다
+            # rank 는 bm25 라 드문 단어에 무게를 둔다. 잘 맞을수록 작은 음수다
+            q += f" ORDER BY rank * (1 - 0.4 * {aside}) LIMIT ?"
             params.append(limit)
             try:
                 rows = conn.execute(q, params).fetchall()
@@ -263,7 +269,7 @@ def search_fts(query: str, standard: str | None = None, limit: int = 20) -> list
         if standard:
             like_q += " AND standard=?"
             like_params.append(standard)
-        like_q += " ORDER BY standard, appendix, ord"  # 같은 점수면 기준서 차례, 본문 다음에 부록
+        like_q += f" ORDER BY {aside}, standard, appendix, ord"  # 같은 점수면 기준서 차례, 본문 다음에 부록
         scored = []
         for r in conn.execute(like_q, like_params).fetchall():
             body = r["body"] or ""

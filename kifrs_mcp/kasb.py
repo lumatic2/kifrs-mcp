@@ -6,11 +6,14 @@ from __future__ import annotations
 
 import html
 import re
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote
 
 import requests
+
+from .paths import is_pdf, pdf_files
 
 BASE = "https://www.kasb.or.kr"
 
@@ -100,15 +103,14 @@ def _first_number(name: str) -> str | None:
 
 
 def current_pdf(std: Standard) -> FileRef | None:
-    """그 기준서의 PDF. 이름에 다른 기준서의 번호가 적힌 것은 고르지 않는다.
+    """그 기준서의 PDF. PDF 가 따로 없으면 PDF 를 묶은 압축 파일을 고른다.
 
-    제1118호에는 그것이 대신하는 제1001호의 옛 PDF 가 앞에 함께 걸려 있다(2026-12-31).
+    이름에 다른 기준서의 번호가 적힌 것은 고르지 않는다. 제1118호에는 그것이 대신하는 제1001호의
+    옛 PDF 가 앞에 함께 걸려 있다(2026-12-31).
     """
     own = _first_number(std.title)
-    for ref in std.files:
-        if ref.ext == "pdf" and (own is None or _first_number(ref.filename) in (own, None)):
-            return ref
-    return None
+    mine = [ref for ref in std.files if is_pdf(ref.filename) and (own is None or _first_number(ref.filename) in (own, None))]
+    return min(mine, key=lambda ref: ref.ext != "pdf", default=None)
 
 
 # ── 내려받기 ──────────────────────────────────────────────────────────────
@@ -167,8 +169,9 @@ def replace_pdf(session: requests.Session, ref: FileRef, category: str, std_dir:
             old.unlink()
     got = download_file(session, ref, incoming, referer=CATEGORIES[category]["list"])
     with got.open("rb") as f:
-        if b"%PDF" not in f.read(1024):
-            raise ValueError("받은 파일이 PDF 가 아니다")
+        whole = zipfile.is_zipfile(f) if ref.ext == "zip" else b"%PDF" in f.read(1024)
+    if not whole:
+        raise ValueError("받은 파일이 PDF 가 아니다")
     archive_pdfs(std_dir)
     # 게시판과 견줄 때 쓰는 이름으로 둔다. 받은 파일의 이름은 문장 부호가 다를 수 있다
     got = got.replace(std_dir / safe_filename(ref.filename))
@@ -178,7 +181,7 @@ def replace_pdf(session: requests.Session, ref: FileRef, category: str, std_dir:
 
 def archive_pdfs(std_dir: Path) -> None:
     """있던 PDF 를 archive/ 로 옮긴다. 같은 이름을 보관해 두었으면 뒤에 번호를 붙인다."""
-    for pdf in list(std_dir.glob("*.pdf")):
+    for pdf in pdf_files(std_dir):
         kept = std_dir / "archive" / pdf.name
         kept.parent.mkdir(exist_ok=True)
         n = 1

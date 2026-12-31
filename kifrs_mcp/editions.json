@@ -99,5 +99,8 @@
    {"category": "gaap", "number": "제33장_온실가스_배출권과_배출부채", "seq": "246", "title": "제33장 온실가스 배출권과 배출부채", "filename": "제33장_온실가스_배출권과_배출부채(2014년_제정_수정목록_19-1_반영).pdf", "file_no": "-49537332", "file_seq": "2"},
    {"category": "gaap", "number": "일반기업회계기준_시행일_및_경과규정", "seq": "250", "title": "일반기업회계기준 시행일 및 경과규정", "filename": "일반기업회계기준_시행일_및_경과규정(2026년_개정_반영).pdf", "file_no": "-49993412", "file_seq": "1"},
    {"category": "gaap", "number": "보험업회계처리준칙", "seq": "241", "title": "보험업회계처리준칙", "filename": "보험업회계처리준칙(수정목록_19-1_반영).pdf", "file_no": "4240", "file_seq": "2"},
-   {"category": "special", "number": "5002", "seq": "369", "title": "제5002호 기업구조조정투자회사", "filename": "제5002호_기업구조조정투자회사(수정목록_19-1_반영).pdf", "file_no": "781", "file_seq": "2"}]}
+   {"category": "special", "number": "5001", "seq": "368", "title": "제5001호 결합재무제표", "filename": "기업회계기준서_제5001호_제정(수정목록_23-1_반영)(PDF).zip", "file_no": "10575", "file_seq": "2"},
+   {"category": "special", "number": "5002", "seq": "369", "title": "제5002호 기업구조조정투자회사", "filename": "제5002호_기업구조조정투자회사(수정목록_19-1_반영).pdf", "file_no": "781", "file_seq": "2"},
+   {"category": "special", "number": "5003", "seq": "371", "title": "제5003호 집합투자기구", "filename": "기업회계기준서_제5003호(수정목록_23-1_반영)(PDF).zip", "file_no": "10576", "file_seq": "2"},
+   {"category": "special", "number": "5004", "seq": "372", "title": "제5004호 신탁업자의 신탁계정", "filename": "제5004호_(2016_개정_반영_수정목록_20-1_반영)(PDF).zip", "file_no": "5351", "file_seq": "2"}]}
 }
