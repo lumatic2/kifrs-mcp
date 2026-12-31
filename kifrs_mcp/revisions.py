@@ -6,15 +6,15 @@
 리포트의 drifts 는 색인한 기준서 가운데 바뀐 것이고 kind 로 까닭을 나눈다.
   filename_changed  게시판의 파일 이름이 색인한 것과 다르다
   fileref_changed   이름은 같고 파일 번호가 지난번과 다르다
-  fetch_empty       상세 화면에 PDF 가 없다
-uncovered 는 게시판에는 있고 색인에는 없는 항목이다.
+  fetch_empty       게시판에 PDF 가 없다
+same 은 색인한 것과 게시판의 것이 같은 기준서, uncovered 는 게시판에는 있고 색인에는 없는 항목,
+db_unmatched 는 색인에는 있고 게시판에는 없는 기준서다.
 """
 from __future__ import annotations
 
 import json
 import re
 import sqlite3
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -53,13 +53,8 @@ def load_local(db_path: Path = DB_PATH) -> dict[str, str]:
         return dict(db.execute("SELECT id, source FROM standard"))
 
 
-def fetch_current(
-    categories: list[str],
-    *,
-    only: str | None = None,
-    delay: float = 0.2,
-) -> tuple[list[dict], list[str]]:
-    """게시판에서 종류별 기준서 목록과 현행(맨 앞) PDF 를 모아 (entries, errors) 를 돌려준다.
+def fetch_current(categories: list[str], *, only: str | None = None) -> tuple[list[dict], list[str]]:
+    """게시판에서 종류별 기준서 목록과 현행 PDF 를 모아 (entries, errors) 를 돌려준다. 요청은 종류마다 하나다.
 
     entry 의 키는 category, number, seq, title, filename, file_no, file_seq 다.
     """
@@ -78,23 +73,16 @@ def fetch_current(
         if only:
             standards = [s for s in standards if s.number.startswith(only)]
         for std in standards:
-            try:
-                refs = kasb.fetch_detail_files(session, std, category)
-            except Exception as e:
-                errors.append(f"{category}/{std.number}: 상세 화면을 읽지 못했다 ({e})")
-                continue
-            pdfs = [r for r in refs if r.ext == "pdf"]
+            ref = kasb.current_pdf(std)
             entries.append({
                 "category": category,
                 "number": std.number,
                 "seq": std.seq,
                 "title": std.title,
-                "filename": kasb.safe_filename(pdfs[0].filename) if pdfs else None,
-                "file_no": pdfs[0].file_no if pdfs else None,
-                "file_seq": pdfs[0].file_seq if pdfs else None,
+                "filename": kasb.safe_filename(ref.filename) if ref else None,
+                "file_no": ref.file_no if ref else None,
+                "file_seq": ref.file_seq if ref else None,
             })
-            if delay:
-                time.sleep(delay)
     return entries, errors
 
 
@@ -122,6 +110,7 @@ def compare(
     prev_entries = (prev_snapshot or {}).get("entries", {})
     drifts: list[dict] = []       # 색인한 기준서 가운데 바뀐 것
     uncovered: list[dict] = []    # 색인에 없는 게시판 항목
+    same: list[str] = []          # 색인과 게시판이 같은 기준서
     matched = 0
     for e in entries:
         std = kasb.Standard(gubun="", seq=e["seq"], number=e["number"], title=e["title"])
@@ -137,7 +126,7 @@ def compare(
         matched += 1
         if e["filename"] is None:
             drifts.append({**base, "kind": "fetch_empty", "db_source": local[db_id],
-                           "detail": "상세 화면에 PDF 가 없다"})
+                           "detail": "게시판에 PDF 가 없다"})
             continue
         if local[db_id] != e["filename"]:
             drifts.append({**base, "kind": "filename_changed", "db_source": local[db_id],
@@ -147,6 +136,8 @@ def compare(
         if prev and (prev.get("file_no"), prev.get("file_seq")) != (e["file_no"], e["file_seq"]):
             drifts.append({**base, "kind": "fileref_changed", "db_source": local[db_id],
                            "detail": "같은 이름으로 다시 올라왔다. 내용을 확인한다"})
+            continue
+        same.append(db_id)
     checked_ids = {
         c for e in entries
         for c in _id_candidates(e["category"], kasb.Standard("", e["seq"], e["number"], e["title"]))
@@ -156,6 +147,7 @@ def compare(
         "kasb_entries": len(entries),
         "db_standards": len(local),
         "matched": matched,
+        "same": same,
         "db_unmatched": sorted(set(local) - checked_ids),
         "drifts": drifts,
         "uncovered": uncovered,

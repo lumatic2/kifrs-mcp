@@ -1,0 +1,26 @@
+# PyPI 에 올린 버전을 MCP 등록부에 싣는다. v0.2.0 처럼 태그를 올리면 돈다.
+name: MCP 등록부
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write  # 이 저장소에서 온 것임을 등록부에 보인다
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: mcp-publisher 받기
+        env:
+          VERSION: v1.8.63
+          SHA256: f941fe70294f400d98705b584c889d68172409eca22b392cc1e0a59eaf2ae043
+        run: |
+          curl -fsSL -o publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/$VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$SHA256  publisher.tar.gz" | sha256sum -c
+          tar xzf publisher.tar.gz mcp-publisher
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish

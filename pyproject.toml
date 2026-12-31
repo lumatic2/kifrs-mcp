@@ -1,11 +1,12 @@
 [project]
 name = "kifrs-mcp"
-version = "0.1.1"
+dynamic = ["version"]
 description = "K-IFRS 기준서를 찾아 읽는 MCP 서버"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "lumatic2" }]
+keywords = ["mcp", "k-ifrs", "ifrs", "k-gaap", "accounting", "회계", "기업회계기준서"]
 requires-python = ">=3.11"
 dependencies = [
     "pdfplumber>=0.11.0",
@@ -17,11 +18,18 @@ dependencies = [
 kifrs-mcp = "kifrs_mcp.cli:main"
 
 [project.urls]
+Homepage = "https://kifrs.askewly.com"
 Repository = "https://github.com/lumatic2/kifrs-mcp"
 
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
+[tool.hatch.version]
+path = "kifrs_mcp/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["kifrs_mcp"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["kifrs_mcp"]

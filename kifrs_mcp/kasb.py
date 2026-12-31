@@ -1,18 +1,18 @@
 """한국회계기준원 공개 게시판에서 기준서 목록과 PDF 파일을 가져온다.
 
-목록 화면에서 기준서를, 상세 화면에서 파일 번호를 뽑고, 그 번호로 파일을 내려받는다.
+목록 화면에 기준서마다 지금 시행 중인 파일이 함께 적혀 있다. 그 파일 번호로 내려받는다.
 """
 from __future__ import annotations
 
+import html
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote
 
 import requests
 
 BASE = "https://www.kasb.or.kr"
-SITE_CD = "002000000000000"
 
 # 종류마다 목록 화면, 게시판 번호(gubun), 상세 화면이 다르다
 CATEGORIES: dict[str, dict[str, str]] = {
@@ -27,19 +27,20 @@ CATEGORIES: dict[str, dict[str, str]] = {
 
 
 @dataclass
+class FileRef:
+    file_no: str
+    file_seq: str
+    filename: str   # 링크의 title 속성에 적힌 이름
+    ext: str        # "pdf" | "hwp" | "zip"
+
+
+@dataclass
 class Standard:
     gubun: str
     seq: str
     number: str   # 예: "1101"
     title: str    # 예: "제1101호 한국채택국제회계기준의 최초채택"
-
-
-@dataclass
-class FileRef:
-    file_no: str
-    file_seq: str
-    filename: str   # 상세 화면의 title 속성에 적힌 이름
-    ext: str        # "pdf" | "hwp"
+    files: list[FileRef] = field(default_factory=list)  # 목록에 걸린 파일
 
 
 def _slug(s: str) -> str:
@@ -53,61 +54,61 @@ def build_session() -> requests.Session:
 
 
 # ── 목록 ──────────────────────────────────────────────────────────────────
-_ROW_RE = re.compile(
-    # <a onclick="javascript:fn_Detail('3001','59');">(<span>)?제목(</span>)?</a>
-    r"fn_Detail\([\'\"](\d+)[\'\"]\s*,\s*[\'\"](\d+)[\'\"]\)\s*;?\s*\"[^>]*>(?:\s*<span[^>]*>)?\s*([^<]+?)\s*(?:</span>)?\s*</a>",
-    re.S,
-)
+# <a onclick="javascript:fn_Detail('3001','59');"><span>제목</span></a> 뒤로 그 기준서의 파일 링크가 이어진다
+_ROW_RE = re.compile(r"""fn_Detail\(['"](\d+)['"]\s*,\s*['"](\d+)['"]\)[^>]*>\s*(?:<span[^>]*>)?\s*([^<]+?)\s*<""")
+_FILE_RE = re.compile(r"""<a\s[^>]*?title="([^"]*)"[^>]*?fileDownload\('(-?\d+)',\s*'(\d+)'\)""")
 
 
-def fetch_list(session: requests.Session, category: str) -> list[Standard]:
-    cat = CATEGORIES[category]
-    r = session.get(BASE + cat["list"], timeout=30)
+def read_page(r: requests.Response) -> str:
     r.raise_for_status()
     # 응답이 문자 인코딩을 알려 주지 않으면 UTF-8 로 읽는다
     if r.encoding is None or r.encoding.lower() == "iso-8859-1":
         r.encoding = "utf-8"
-    html = r.text
+    return r.text
+
+
+def read_files(page: str) -> list[FileRef]:
+    """화면에 걸린 파일. title 속성은 "다운로드 하려면 클릭하세요 <파일명>.pdf" 꼴이라 끝의 이름만 남긴다."""
+    refs = []
+    for title, file_no, file_seq in _FILE_RE.findall(page):
+        name = html.unescape(title).split()[-1]
+        refs.append(FileRef(file_no, file_seq, name, name.rpartition(".")[2].lower()))
+    return refs
+
+
+def fetch_list(session: requests.Session, category: str) -> list[Standard]:
+    page = read_page(session.get(BASE + CATEGORIES[category]["list"], timeout=30))
+    rows = list(_ROW_RE.finditer(page))
     standards: list[Standard] = []
     seen: set[str] = set()
-    for m in _ROW_RE.finditer(html):
-        gubun, seq, title = m.group(1), m.group(2), m.group(3).strip()
+    for m, after in zip(rows, [*rows[1:], None]):
+        gubun, seq, title = m[1], m[2], html.unescape(m[3])
         if seq in seen:
             continue
         seen.add(seq)
         num_m = re.search(r"제(\d{4}(?:-\d+)?)호", title)
         number = num_m.group(1) if num_m else _slug(title)
-        standards.append(Standard(gubun=gubun, seq=seq, number=number, title=title))
+        files = read_files(page[m.end():after.start() if after else len(page)])
+        standards.append(Standard(gubun, seq, number, title, files))
     return standards
 
 
-# ── 상세 ──────────────────────────────────────────────────────────────────
-_FILE_DOWNLOAD_RE = re.compile(
-    r'<a\s+[^>]*title="([^"]+)"[^>]*class="ico_(pdf|hwp)[^"]*"[^>]*onclick="[^"]*fileDownload\(\'(-?\d+)\',\'(\d+)\'\)',
-    re.S,
-)
+def _first_number(name: str) -> str | None:
+    """이름에 맨 처음 나오는 제N호나 제N장의 번호."""
+    m = re.search(r"제0*(\d+)[호장]", name)
+    return m.group(1) if m else None
 
 
-def fetch_detail_files(session: requests.Session, std: Standard, category: str) -> list[FileRef]:
-    cat = CATEGORIES[category]
-    r = session.post(
-        BASE + cat["view"],
-        data={"siteCd": SITE_CD, "gubun": std.gubun, "accstdSeq": std.seq},
-        headers={"Referer": BASE + cat["list"]},
-        timeout=30,
-    )
-    r.raise_for_status()
-    if r.encoding is None or r.encoding.lower() == "iso-8859-1":
-        r.encoding = "utf-8"
-    html = r.text
-    refs: list[FileRef] = []
-    for m in _FILE_DOWNLOAD_RE.finditer(html):
-        title_attr, ext, file_no, file_seq = m.groups()
-        # title 속성은 "다운로드 하려면 클릭하세요 <파일명>.pdf" 꼴이라 끝의 파일 이름만 남긴다
-        fn_m = re.search(rf"([^\s]+\.{ext})\s*$", title_attr)
-        filename = fn_m.group(1) if fn_m else title_attr.strip()
-        refs.append(FileRef(file_no=file_no, file_seq=file_seq, filename=filename, ext=ext))
-    return refs
+def current_pdf(std: Standard) -> FileRef | None:
+    """그 기준서의 PDF. 이름에 다른 기준서의 번호가 적힌 것은 고르지 않는다.
+
+    제1118호에는 그것이 대신하는 제1001호의 옛 PDF 가 앞에 함께 걸려 있다(2026-12-31).
+    """
+    own = _first_number(std.title)
+    for ref in std.files:
+        if ref.ext == "pdf" and (own is None or _first_number(ref.filename) in (own, None)):
+            return ref
+    return None
 
 
 # ── 내려받기 ──────────────────────────────────────────────────────────────
@@ -156,6 +157,23 @@ def download_file(session: requests.Session, ref: FileRef, out_dir: Path, *, ref
             if chunk:
                 f.write(chunk)
     return out
+
+
+def replace_pdf(session: requests.Session, ref: FileRef, category: str, std_dir: Path) -> Path:
+    """받아서 PDF 인지 본 뒤 기준서 폴더에 둔다. 있던 PDF 는 archive/ 로 간다."""
+    incoming = std_dir / ".incoming"
+    if incoming.exists():  # 앞서 끊긴 조각
+        for old in incoming.iterdir():
+            old.unlink()
+    got = download_file(session, ref, incoming, referer=CATEGORIES[category]["list"])
+    with got.open("rb") as f:
+        if b"%PDF" not in f.read(1024):
+            raise ValueError("받은 파일이 PDF 가 아니다")
+    archive_pdfs(std_dir)
+    # 게시판과 견줄 때 쓰는 이름으로 둔다. 받은 파일의 이름은 문장 부호가 다를 수 있다
+    got = got.replace(std_dir / safe_filename(ref.filename))
+    incoming.rmdir()
+    return got
 
 
 def archive_pdfs(std_dir: Path) -> None:

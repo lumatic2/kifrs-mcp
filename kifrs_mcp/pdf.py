@@ -25,11 +25,12 @@ TODAY = date.today().isoformat()
 
 # ── 문단 번호와 버릴 줄 ──────────────────────────────────────────────────
 # 번호와 본문이 한 줄에 붙어 나오는 것이 보통이고, 드물게 번호만 한 줄에 온다.
-# 일반 문단: '5 본문' 또는 '5.5.15 본문'. 끝의 글자 하나는 개정으로 덧붙인 문단(5.7.1A)
-RE_PARA_INLINE = re.compile(r"^(\d+(?:\.\d+)*[A-Z]?)\s+(\S.*)$")
-RE_PARA_ONLY = re.compile(r"^(\d+(?:\.\d+)*[A-Z]?)$")
-# 한국에서 덧붙인 문단. 글자 뒤에 점 번호가 이어지는 "한60A.1", "한103C.2" 도 한 문단이다
-RE_KO_PARA = re.compile(r"^한(\d+(?:\.\d+)*[A-Z]{0,2}(?:\.\d+)*)(?:\s+(.*))?$")
+# 일반 문단: '5 본문' 또는 '5.5.15 본문'. 끝의 글자 하나는 개정으로 덧붙인 문단(5.7.1A).
+# 문단 번호는 180 이 가장 크다. 200 부터는 사례에 있는 표의 금액이다
+RE_PARA_INLINE = re.compile(r"^(?![2-9]\d\d|\d{4})(\d+(?:\.\d+)*[A-Z]?)\s+(\S.*)$")
+RE_PARA_ONLY = re.compile(r"^(?![2-9]\d\d|\d{4})(\d+(?:\.\d+)*[A-Z]?)$")
+# 한국에서 덧붙인 문단. 글자 뒤에 점 번호가 이어지는 "한60A.1", 부록에 덧붙인 "한C8.1" 도 한 문단이다
+RE_KO_PARA = re.compile(r"^한([A-Z]?\d+(?:\.\d+)*[A-Z]{0,2}(?:\.\d+)*)(?:\s+(.*))?$")
 # 일반기업회계기준 실무지침: "실9.1 본문", "실9.23 본문"
 RE_PRAC_PARA = re.compile(r"^실(\d+(?:\.\d+)*[A-Z]?)(?:\s+(.*))?$")
 RE_OPINION = re.compile(r"^(소\d+(?:\.\d+)*)(?:\s+(\S.*))?$")
@@ -47,6 +48,8 @@ RE_APP_PARA_INLINE = re.compile(r"^([A-Z])(\d+(?:\.\d+)*)\.?\s+(\S.*)$")
 RE_APP_PARA_ONLY = re.compile(r"^([A-Z])(\d+(?:\.\d+)*)\.?$")
 RE_APPENDIX = re.compile(r"^부록\s*([A-Z]|\d+)(?:[\.\s]|$)")
 RE_PAGE_FOOTER = re.compile(r"^-\s*\d+\s*-$")
+RE_TOC_PAGE = re.compile(r"^\s*[^\n]*목\s*차\s*\n")  # 첫 줄이 "목 차" 나 "결론도출근거 목차" 인 쪽
+NEW_PART = "\f"
 # 섹션 소제목 후보: 한글과 간단한 기호만 있고 구두점이나 종결어미가 없다
 RE_HEADING_CHARS = re.compile(r"^[가-힣A-Za-z0-9\s·ㆍ\(\)（）\-]+$")
 
@@ -207,6 +210,10 @@ def parse_pages(pages: list[str], standard: str) -> list[dict]:
     for page_idx, page_text in enumerate(pages, start=1):
         if not page_text:
             continue
+        # 차례에 적힌 번호를 문단으로 읽으면 진짜 문단이 뒤로 밀린다. 새 부분이 시작된다는 표시만 남긴다
+        if RE_TOC_PAGE.match(page_text):
+            flat.append((NEW_PART, page_idx))
+            continue
         for raw in page_text.splitlines():
             cleaned = clean_line(raw)
             flat.append((cleaned, page_idx))
@@ -260,6 +267,9 @@ def parse_pages(pages: list[str], standard: str) -> list[dict]:
         )
 
     for i, (line, page_idx) in enumerate(flat):
+        if line == NEW_PART:
+            current_section = pending_section = None
+            continue
         if not line.strip():
             continue
         stripped = line.strip()
@@ -284,6 +294,8 @@ def parse_pages(pages: list[str], standard: str) -> list[dict]:
         m_bc = RE_BC_PARA.match(stripped) if not gaap_mode else None
         if m_bc:
             flush()
+            if current_appendix != "BC" and not pending_section:
+                current_section = None  # 앞 부록의 소제목을 물려받지 않는다
             # 여기부터는 "1 ..." 같은 일반 번호로 문단을 나누지 않는다
             current_appendix = "BC"
             ko = bool(m_bc.group(1))
@@ -525,33 +537,17 @@ def parse_pdf(pdf_path: Path, standard: str) -> dict:
     return build_result(pdf_path.name, pages, standard)
 
 
+def standard_id(category: str, folder: str) -> str:
+    """폴더 이름에서 기준서 id 를 정한다: kifrs/1115 는 1115, gaap/제07장_재고자산 은 gaap_07, special/5002 는 special_5002."""
+    if category == "kifrs":
+        return folder
+    chapter = re.match(r"제(\d+)장", folder) if category == "gaap" else None
+    return f"{category}_{int(chapter.group(1)):02d}" if chapter else f"{category}_{folder}"
+
+
 def find_targets(data: Path = STANDARDS_DIR) -> list[tuple[str, Path]]:
     """폴더 배치에서 (기준서 id, PDF) 를 모은다. 하위 `archive/` 의 옛 판은 읽지 않는다."""
-    targets: list[tuple[str, Path]] = []
-    # kifrs/: 폴더 이름이 그대로 기준서 id (1115, 재무보고를_위한_개념체계)
-    for d in sorted((data / "kifrs").glob("*")):
-        if d.is_dir():
-            pdfs = sorted(d.glob("*.pdf"))
-            if pdfs:
-                targets.append((d.name, pdfs[0]))
-    # gaap/: 제07장_재고자산 폴더는 gaap_07 이 된다
-    for d in sorted((data / "gaap").glob("*")):
-        if not d.is_dir():
-            continue
-        pdfs = sorted(d.glob("*.pdf"))
-        if not pdfs:
-            continue
-        m_ch = re.match(r"제(\d+)장", d.name)
-        if m_ch:
-            std_id = f"gaap_{int(m_ch.group(1)):02d}"
-        else:
-            # 장 번호 없는 것 (재무회계개념체계, 보험업회계처리준칙 등)
-            std_id = f"gaap_{d.name}"
-        targets.append((std_id, pdfs[0]))
-    # special/: 기준서 번호 그대로
-    for d in sorted((data / "special").glob("*")):
-        if d.is_dir():
-            pdfs = sorted(d.glob("*.pdf"))
-            if pdfs:
-                targets.append((f"special_{d.name}", pdfs[0]))
-    return targets
+    return [(standard_id(category, d.name), pdfs[0])
+            for category in ("kifrs", "gaap", "special")
+            for d in sorted((data / category).glob("*"))
+            if (pdfs := sorted(d.glob("*.pdf")))]

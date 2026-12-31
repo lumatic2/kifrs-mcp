@@ -1,0 +1,79 @@
+"""색인이 게시판의 지금 판과 같은지 스스로 보고, 답마다 어느 날의 판인지 붙인다."""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from datetime import datetime, timedelta
+
+from . import revisions
+from .editions import PAST
+from .paths import DRIFT_DIR
+
+STATUS_PATH = DRIFT_DIR / "status.json"
+EVERY = timedelta(days=1)
+RETRY = timedelta(hours=1)  # 게시판을 읽지 못했을 때
+OUTDATED = "게시판의 지금 판과 다르다. 터미널에서 `uvx kifrs-mcp setup` 을 다시 실행하면 바뀐 것만 새로 받는다."
+
+_tried: datetime | None = None
+
+
+def load_status() -> dict:
+    """{checked_at, synced_on, as_of: {id: 게시판에서 같은 판을 본 날}, outdated: [id]}"""
+    return json.loads(STATUS_PATH.read_text(encoding="utf-8")) if STATUS_PATH.exists() else {}
+
+
+def save_status(report: dict, *, synced: bool = False) -> None:
+    """게시판을 모두 읽어 견준 결과를 적어 둔다. synced 는 색인을 게시판에 막 맞췄다는 뜻이다."""
+    status, today = load_status(), report["checked_at"][:10]
+    status["checked_at"] = report["checked_at"]
+    if synced:
+        status["synced_on"] = today
+    status["as_of"] = {**status.get("as_of", {}), **dict.fromkeys(report["same"], today)}
+    status["outdated"] = [d["standard_id"] for d in report["drifts"]] + report["db_unmatched"]
+    STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATUS_PATH.with_suffix(f".{os.getpid()}.tmp")  # 서버가 여럿 떠 있어도 반만 적힌 것을 읽지 않는다
+    tmp.write_text(json.dumps(status, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(STATUS_PATH)
+
+
+def check() -> tuple[dict | None, list[str]]:
+    """게시판을 읽어 색인과 견준다. (리포트, 읽지 못한 것)을 돌려준다."""
+    entries, errors = revisions.fetch_current(revisions.DEFAULT_CATEGORIES)
+    if not entries:
+        return None, errors
+    report = revisions.compare(entries, revisions.load_local(), revisions.load_snapshot())
+    if not errors:
+        save_status(report)
+    return report, errors
+
+
+def _check_quietly() -> None:
+    try:
+        check()
+    except Exception:
+        pass  # 인터넷이 없어도 색인은 그대로 쓴다
+
+
+def watch(status: dict) -> None:
+    """마지막으로 본 지 하루가 지났으면 뒤에서 게시판을 본다. 답은 기다리지 않는다."""
+    global _tried
+    now = datetime.now()
+    seen = status.get("checked_at")
+    if (seen and now - datetime.fromisoformat(seen) < EVERY) or (_tried and now - _tried < RETRY):
+        return
+    _tried = now
+    threading.Thread(target=_check_quietly, daemon=True).start()
+
+
+def label(found, year: int | None, status: dict):
+    """찾은 문단마다 어느 날의 판인지, 새 판이 나왔는지를 붙인다."""
+    for row in found if isinstance(found, list) else [found] if found else []:
+        if year:
+            row["as_of"] = PAST[year]["as_of"]
+            continue
+        if day := status.get("as_of", {}).get(row["standard"]):
+            row["as_of"] = day
+        if row["standard"] in status.get("outdated", []):
+            row["outdated"] = OUTDATED
+    return found

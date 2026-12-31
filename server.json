@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.lumatic2/kifrs-mcp",
+  "title": "K-IFRS",
+  "description": "K-IFRS와 일반기업회계기준을 찾아 읽고 문단 번호로 답합니다. Korean accounting standards (K-IFRS, K-GAAP)",
+  "websiteUrl": "https://kifrs.askewly.com",
+  "repository": {
+    "url": "https://github.com/lumatic2/kifrs-mcp",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "kifrs-mcp",
+      "version": "0.2.0",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "KIFRS_HOME",
+          "description": "기준서와 색인을 둘 폴더. 비우면 ~/.kifrs-mcp",
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}

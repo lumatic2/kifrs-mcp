@@ -9,7 +9,11 @@ from pathlib import Path
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
+        from . import freshness
+        from .index_state import index_ready
         from .server import mcp
+        if index_ready():
+            freshness.watch(freshness.load_status())
         mcp.run(show_banner=False)
         return 0
 

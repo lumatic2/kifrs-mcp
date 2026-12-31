@@ -1,19 +1,42 @@
-"""기준서 문단을 SQLite(paths.DB_PATH)에 넣고 찾는다. 단어 검색은 FTS5 trigram 을 쓴다."""
+"""기준서 문단을 SQLite 에 넣고 찾는다. 단어 검색은 FTS5 trigram 을 쓴다.
+
+지금 시행 중인 판은 paths.DB_PATH, 지난 판은 그 옆의 kifrs-2026.db 처럼 판마다 파일이 하나다.
+"""
 from __future__ import annotations
 
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from .paths import DB_PATH
 
+_year: ContextVar[int | None] = ContextVar("year", default=None)
+
+
+@contextmanager
+def edition(year: int | None) -> Iterator[None]:
+    """이 안에서는 그해 판의 DB 를 읽고 쓴다. None 이면 지금 시행 중인 판이다."""
+    token = _year.set(year)
+    try:
+        yield
+    finally:
+        _year.reset(token)
+
+
+def db_path() -> Path:
+    year = _year.get()
+    return DB_PATH.with_name(f"{DB_PATH.stem}-{year}.db") if year else DB_PATH
+
 
 def _conn() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    path = db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -85,14 +108,10 @@ def upsert_from_json(path: Path, *, rebuild_fts: bool = True) -> dict[str, Any]:
             (std, data.get("source"), data.get("total_paragraphs", len(paragraphs)),
              data.get("parsed_at"), now),
         )
-        if not rebuild_fts:
-            # 단어 색인에서 옛 문단을 빼려면 본문이 지워지기 전에 같은 값을 줘야 한다
-            conn.execute(
-                "INSERT INTO paragraph_fts(paragraph_fts, rowid, standard, no, section, body)"
-                " SELECT 'delete', rowid, standard, no, section, body FROM paragraph WHERE standard=?",
-                (std,),
-            )
-        conn.execute("DELETE FROM paragraph WHERE standard=?", (std,))
+        if rebuild_fts:
+            conn.execute("DELETE FROM paragraph WHERE standard=?", (std,))
+        else:
+            _delete_paragraphs(conn, std)
         # 같은 번호가 또 나오면(되풀이되는 부록 제목 등) 뒤에 #2, #3 을 붙인다
         seen: dict[str, int] = {}
         rows = []
@@ -124,6 +143,22 @@ def upsert_from_json(path: Path, *, rebuild_fts: bool = True) -> dict[str, Any]:
                 (std,),
             )
     return {"standard": std, "paragraphs": len(paragraphs)}
+
+
+def _delete_paragraphs(conn: sqlite3.Connection, standard: str) -> None:
+    # 단어 색인에서 빼려면 본문이 지워지기 전에 같은 값을 줘야 한다
+    conn.execute(
+        "INSERT INTO paragraph_fts(paragraph_fts, rowid, standard, no, section, body)"
+        " SELECT 'delete', rowid, standard, no, section, body FROM paragraph WHERE standard=?",
+        (standard,),
+    )
+    conn.execute("DELETE FROM paragraph WHERE standard=?", (standard,))
+
+
+def drop_standard(standard: str) -> None:
+    with _conn() as conn:
+        _delete_paragraphs(conn, standard)
+        conn.execute("DELETE FROM standard WHERE id=?", (standard,))
 
 
 # ── 읽기 ──────────────────────────────────────────────────────────────────
@@ -267,6 +302,11 @@ def has_paragraphs() -> bool:
             return conn.execute("SELECT 1 FROM paragraph LIMIT 1").fetchone() is not None
     except sqlite3.Error:
         return False
+
+
+def has_standard(standard: str) -> bool:
+    with _conn() as conn:
+        return conn.execute("SELECT 1 FROM standard WHERE id=?", (standard,)).fetchone() is not None
 
 
 def list_standards() -> list[dict[str, Any]]:
