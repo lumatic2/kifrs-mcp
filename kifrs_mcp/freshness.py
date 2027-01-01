@@ -1,4 +1,4 @@
-"""색인이 게시판의 지금 판과 같은지 스스로 보고, 답마다 어느 날의 판인지 붙인다."""
+"""색인이 게시판의 지금 판과 같은지 스스로 보고, 답마다 어느 날의 판인지 붙인다. 새로 나온 질의회신은 바로 받는다."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ import os
 import threading
 from datetime import datetime, timedelta
 
-from . import revisions
+from . import replies, revisions
 from .editions import PAST
 from .index_state import INDEXED_PATH
 from .paths import DRIFT_DIR
@@ -51,22 +51,24 @@ def check() -> tuple[dict | None, list[str]]:
     return report, errors
 
 
-def _check_quietly() -> None:
-    try:
-        check()
-    except Exception:
-        pass  # 인터넷이 없어도 색인은 그대로 쓴다
+def _catch_up(due: bool) -> None:
+    for job in (*([check] if due else []), *([lambda: replies.sync(say=lambda _: None)] if replies.status() else [])):
+        try:
+            job()
+        except Exception:
+            pass  # 인터넷이 없어도 색인은 그대로 쓴다
 
 
 def watch(status: dict) -> None:
-    """마지막으로 본 지 하루가 지났으면 뒤에서 게시판을 본다. 답은 기다리지 않는다."""
+    """마지막으로 본 지 하루가 지났으면 뒤에서 게시판을 본다. 받다 멈춘 질의회신도 이어서 받는다. 답은 기다리지 않는다."""
     global _tried
     now = datetime.now()
     seen = status.get("checked_at")
-    if (seen and now - datetime.fromisoformat(seen) < EVERY) or (_tried and now - _tried < RETRY):
+    due = not seen or now - datetime.fromisoformat(seen) >= EVERY
+    if not (due or replies.status().get("missing")) or (_tried and now - _tried < RETRY):
         return
     _tried = now
-    threading.Thread(target=_check_quietly, daemon=True).start()
+    threading.Thread(target=_catch_up, args=(due,), daemon=True).start()
 
 
 def label(found, year: int | None, status: dict):

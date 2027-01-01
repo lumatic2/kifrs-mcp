@@ -6,18 +6,15 @@ setup 은 기준서 파일을 받은 뒤 하나씩 읽어 색인에 넣는다. �
 from __future__ import annotations
 
 import json
-import os
 import time
-from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Iterator
 
-from . import freshness, kasb, revisions, store
+from . import freshness, kasb, replies, revisions, store
 from .editions import PAST
 from .index_state import INDEXED_PATH, index_ready
 from .paragraphs import find_targets, read
-from .paths import HOME, STANDARDS_DIR
+from .paths import STANDARDS_DIR
 
 DELAY = 1.0  # 한국회계기준원에 요청을 보내는 간격(초)
 
@@ -119,24 +116,6 @@ def _index(targets: dict[str, Path], versions: dict[str, str], year: int | None)
     return failures
 
 
-@contextmanager
-def alone() -> Iterator[bool]:
-    """setup 을 한 번에 하나만 돌린다. 다른 창이나 앱에서 돌고 있으면 False 를 준다. 꺼지면 운영체제가 자물쇠를 푼다."""
-    HOME.mkdir(parents=True, exist_ok=True)
-    with (HOME / "setup.lock").open("ab") as f:
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            free = True
-        except OSError:
-            free = False
-        yield free
-
-
 def setup(folder: Path | None = None) -> int:
     entries, failures = ([], []) if folder else fetch_files()
     plan = _plan(folder and folder.expanduser().resolve())
@@ -180,6 +159,21 @@ def setup(folder: Path | None = None) -> int:
     return 0
 
 
+def setup_replies() -> int:
+    print("[질의회신 받기] 기준서는 이제 쓸 수 있습니다. 질의회신은 처음에 30분쯤 걸리고, 멈춰도 다음에 이어서 받습니다.")
+    try:
+        failures = replies.sync()
+    except Exception as e:
+        failures = [f"게시판의 목록을 읽지 못했다: {e}"]
+    status = replies.status()
+    print(f"\n질의회신: {status.get('total', 0) - status.get('missing', 0)}건")
+    if failures:
+        print(f"실패 {len(failures)}건. `uvx kifrs-mcp setup` 을 다시 부르면 이것만 다시 합니다.")
+        for f in failures[:10]:
+            print(f"  {f}")
+    return 1 if failures else 0
+
+
 def _name(year: int | None) -> str:
     return f"{year}년판" if year else "지금 시행 중인 판"
 
@@ -219,6 +213,8 @@ def check() -> int:
         print(f"지금 시행 중인 목록에서 빠진 기준서 {len(gone)}개: {', '.join(gone)}")
     if report["drifts"] or gone or missing:
         print("`uvx kifrs-mcp setup` 을 다시 부르면 바뀐 것만 새로 받아 색인합니다.")
+    status = replies.status()
+    print(f"질의회신 {status['total']}건, 아직 받지 않은 것 {status['missing']}건" if status else "질의회신은 아직 받지 않았습니다. `uvx kifrs-mcp setup` 을 부르면 받습니다.")
     if errors:
         print(f"확인하지 못한 것 {len(errors)}개")
         for e in errors:

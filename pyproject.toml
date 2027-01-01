@@ -1,16 +1,17 @@
 [project]
 name = "kifrs-mcp"
 dynamic = ["version"]
-description = "K-IFRS 기준서를 찾아 읽는 MCP 서버"
+description = "K-IFRS 기준서와 질의회신을 찾아 읽는 MCP 서버"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "lumatic2" }]
-keywords = ["mcp", "k-ifrs", "ifrs", "k-gaap", "accounting", "회계", "기업회계기준서"]
+keywords = ["mcp", "k-ifrs", "ifrs", "k-gaap", "accounting", "회계", "기업회계기준서", "질의회신"]
 requires-python = ">=3.11"
 dependencies = [
     "fastmcp>=3.0.0,<5",
     "olefile>=0.47",
+    "pypdfium2>=5",
     "requests>=2.32.0",
 ]
 

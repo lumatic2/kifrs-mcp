@@ -183,7 +183,7 @@ _JOSA = (
 )
 
 
-def _strip_josa(tok: str) -> str:
+def strip_josa(tok: str) -> str:
     for j in _JOSA:
         if tok.endswith(j) and len(tok) - len(j) >= 2:
             return tok[: -len(j)]
@@ -195,7 +195,7 @@ def extract_keywords(query: str) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
     for tok in re.findall(r"[가-힣]+|[A-Za-z0-9]+", query):
-        stem = tok if re.fullmatch(r"[A-Za-z0-9]+", tok) else _strip_josa(tok)
+        stem = tok if re.fullmatch(r"[A-Za-z0-9]+", tok) else strip_josa(tok)
         if len(stem) < 2 or stem in _FTS_STOPWORDS:
             continue
         if stem not in seen:
@@ -290,6 +290,15 @@ def has_paragraphs() -> bool:
             return conn.execute("SELECT 1 FROM paragraph LIMIT 1").fetchone() is not None
     except sqlite3.Error:
         return False
+
+
+def paragraph_orders() -> dict[str, dict[str, int]]:
+    """{기준서: {문단 번호: 차례}}. 글에 적힌 문단 번호가 정말 있는지 볼 때 쓴다."""
+    found: dict[str, dict[str, int]] = {}
+    with _conn() as conn:
+        for r in conn.execute("SELECT standard, no, ord FROM paragraph ORDER BY standard, ord"):
+            found.setdefault(r["standard"], {})[r["no"]] = r["ord"]
+    return found
 
 
 def has_standard(standard: str) -> bool:

@@ -208,34 +208,43 @@ class _Reader:
             yield from lines
 
     def table(self, below: list) -> Iterator[Line]:
-        """표는 한 행을 한 줄로 적고 칸 사이에 | 를 넣는다. 열이 하나뿐이면 글을 두른 상자로 보고 안의 문단을 그대로 꺼낸다(차례는 빼고)."""
         grid: dict[tuple[int, int], list[Line]] = {}
         for place, lines in self.cells(below):
             column, row = struct.unpack_from("<HH", place, 8)
             if lines:
                 grid[row, column] = lines
-        columns = sorted({column for _, column in grid})
-        contents = grid and RE_CONTENTS.match("".join(line.text for line in grid[min(grid)]))
-        if len(columns) < 2 and not contents:
-            for key in sorted(grid):
-                yield from grid[key]
-            return
-        rows = []
-        for row in sorted({row for row, _ in grid}):
-            texts = [[line.text.strip() for line in grid.get((row, column), ())] for column in columns]
-            tall = {len(t) for t in texts if t}
-            # 칸마다 문단 수가 같으면 줄을 맞춰 적은 것이다
-            for n in range(max(tall) if len(tall) == 1 else 1):
-                cells = [t[n] if t else "" for t in texts] if len(tall) == 1 else ["\n".join(t) for t in texts]
-                rows.append(" | ".join(cells).rstrip(" |"))
-        notes = tuple(note for lines in grid.values() for line in lines for note in line.notes)
-        yield Line("\n".join(rows), True, gap=self.gap, notes=notes)
+        yield from table_lines(grid, self.gap)
+
+
+def table_lines(grid: dict[tuple[int, int], list[Line]], gap: bool = False) -> Iterator[Line]:
+    """{(행, 열): 칸의 글}을 한 행에 한 줄로 적고 칸 사이에 | 를 넣는다. 열이 하나뿐이면 글을 두른 상자로 보고 안의 문단을 그대로 꺼낸다(차례는 빼고)."""
+    columns = sorted({column for _, column in grid})
+    contents = grid and RE_CONTENTS.match("".join(line.text for line in grid[min(grid)]))
+    if len(columns) < 2 and not contents:
+        for key in sorted(grid):
+            yield from grid[key]
+        return
+    rows = []
+    for row in sorted({row for row, _ in grid}):
+        texts = [[line.text.strip() for line in grid.get((row, column), ())] for column in columns]
+        tall = {len(t) for t in texts if t}
+        # 칸마다 문단 수가 같으면 줄을 맞춰 적은 것이다
+        for n in range(max(tall) if len(tall) == 1 else 1):
+            cells = [t[n] if t else "" for t in texts] if len(tall) == 1 else ["\n".join(t) for t in texts]
+            rows.append(" | ".join(cells).rstrip(" |"))
+    notes = tuple(note for lines in grid.values() for line in lines for note in line.notes)
+    yield Line("\n".join(rows), True, gap=gap, notes=notes)
 
 
 def _walk(records: list) -> Iterator[tuple[int, bytes, list]]:
     for record in records:
         yield record
         yield from _walk(record[2])
+
+
+def read_bytes(data: bytes) -> list[Line]:
+    """한글 파일 하나의 글."""
+    return _Reader(io.BytesIO(data)).lines
 
 
 def read_parts(path: Path) -> list[list[Line]]:
@@ -246,4 +255,4 @@ def read_parts(path: Path) -> list[list[Line]]:
     with zipfile.ZipFile(path, metadata_encoding="cp949") as z:
         names = [n for n in z.namelist() if n.lower().endswith(".hwp") and not re.search(r"요약|대비표|양식", n)]
         names.sort(key=lambda n: ("결론도출근거" in n) + 2 * ("실무지침" in n))
-        return [_Reader(io.BytesIO(z.read(n))).lines for n in names]
+        return [read_bytes(z.read(n)) for n in names]

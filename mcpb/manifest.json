@@ -2,9 +2,9 @@
   "manifest_version": "0.4",
   "name": "kifrs-mcp",
   "display_name": "K-IFRS 도서관",
-  "version": "0.5.0",
-  "description": "K-IFRS와 일반기업회계기준을 찾아 읽고 문단 번호로 답합니다.",
-  "long_description": "Claude가 기준서를 직접 찾아 읽고, 근거가 되는 문단 번호와 함께 답합니다. 회계연도를 말하면 그해에 시행되는 기준서에서 찾습니다.\n\n기준서는 저작권이 있어 이 파일에 들어 있지 않습니다. 설치한 뒤 새 대화에서 「기준서를 받아 줘」라고 하면 한국회계기준원 게시판에서 내 컴퓨터로 받습니다. 4분쯤 걸리고 디스크를 150MB쯤 씁니다.",
+  "version": "0.6.0",
+  "description": "K-IFRS와 일반기업회계기준, 질의회신을 찾아 읽고 문단 번호로 답합니다.",
+  "long_description": "Claude가 기준서와 질의회신을 직접 찾아 읽고, 근거가 되는 문단 번호와 함께 답합니다. 회계연도를 말하면 그해에 시행되는 기준서에서 찾습니다.\n\n기준서와 질의회신은 저작권이 있어 이 파일에 들어 있지 않습니다. 설치한 뒤 새 대화에서 「기준서를 받아 줘」라고 하면 한국회계기준원 게시판에서 내 컴퓨터로 받습니다. 기준서는 4분쯤 걸리고, 질의회신은 그 뒤에 30분쯤 이어서 받습니다. 디스크를 170MB쯤 씁니다.",
   "author": { "name": "lumatic2", "url": "https://github.com/lumatic2" },
   "repository": { "type": "git", "url": "https://github.com/lumatic2/kifrs-mcp" },
   "homepage": "https://kifrs.askewly.com",
@@ -16,14 +16,16 @@
     "mcp_config": { "command": "uv", "args": ["run", "--directory", "${__dirname}", "server.py"] }
   },
   "tools": [
-    { "name": "setup", "description": "기준서를 받아 내 컴퓨터에 색인하기" },
+    { "name": "setup", "description": "기준서와 질의회신을 받아 내 컴퓨터에 색인하기" },
     { "name": "list_standards", "description": "기준서 목록 보기" },
     { "name": "search", "description": "본문의 단어로 찾기" },
     { "name": "list_sections", "description": "기준서 하나의 차례 보기" },
     { "name": "get_paragraph", "description": "문단 하나 읽기" },
-    { "name": "get_context", "description": "문단과 앞뒤 문단 읽기" }
+    { "name": "get_context", "description": "문단과 앞뒤 문단 읽기" },
+    { "name": "search_replies", "description": "비슷한 사례의 질의회신 찾기" },
+    { "name": "get_reply", "description": "질의회신 하나 읽기" }
   ],
-  "keywords": ["k-ifrs", "ifrs", "k-gaap", "accounting", "회계", "기업회계기준서"],
+  "keywords": ["k-ifrs", "ifrs", "k-gaap", "accounting", "회계", "기업회계기준서", "질의회신"],
   "license": "MIT",
   "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "python": ">=3.11" } }
 }
