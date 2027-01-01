@@ -34,7 +34,13 @@ def main(argv: list[str] | None = None) -> int:
 
     from . import indexing
     try:
-        return indexing.setup(args.dir) if args.command == "setup" else indexing.check()
+        if args.command == "check":
+            return indexing.check()
+        with indexing.alone() as free:
+            if free:
+                return indexing.setup(args.dir)
+        print("다른 창이나 앱에서 이미 받고 있습니다. 끝난 뒤에 다시 부르세요.")
+        return 1
     except KeyboardInterrupt:
         print("\n멈췄습니다. 같은 명령을 다시 부르면 이어서 합니다.")
         return 130

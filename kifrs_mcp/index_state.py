@@ -8,8 +8,6 @@ from .paths import HOME
 PARSER_VERSION = 5
 INDEXED_PATH = HOME / f"indexed-v{PARSER_VERSION}.json"
 
-NO_INDEX = "아직 색인이 없습니다. 터미널에서 `uvx kifrs-mcp setup` 을 먼저 실행하세요."
-
 
 def index_ready() -> bool:
     # 파일이 없을 때 DB 를 열면 빈 파일이 생기므로 먼저 본다

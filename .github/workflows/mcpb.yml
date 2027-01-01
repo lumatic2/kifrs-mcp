@@ -1,0 +1,22 @@
+# Claude 앱에 끌어다 놓는 설치 파일을 만들어 릴리스에 붙인다. PyPI 에 그 버전을 올린 뒤 태그를 올린다.
+name: Claude 앱 설치 파일
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write  # 릴리스를 만든다
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npx --yes @anthropic-ai/mcpb@2.1.2 pack mcpb kifrs-mcp.mcpb
+      - run: gh release create "$GITHUB_REF_NAME" kifrs-mcp.mcpb --title "$GITHUB_REF_NAME" --notes "$NOTES"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            `kifrs-mcp.mcpb`는 Claude 앱에 붙이는 설치 파일입니다. 설정 → 데스크톱 앱의 맨 아래에서 확장 프로그램 옆의 「관리」를 누르고, 그 화면에 끌어다 놓으세요.
+            Claude Code나 Codex에 붙이는 법은 [README](https://github.com/lumatic2/kifrs-mcp#설치)에 있습니다.

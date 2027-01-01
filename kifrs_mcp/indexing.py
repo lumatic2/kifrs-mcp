@@ -6,15 +6,18 @@ setup 은 기준서 파일을 받은 뒤 하나씩 읽어 색인에 넣는다. �
 from __future__ import annotations
 
 import json
+import os
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Iterator
 
 from . import freshness, kasb, revisions, store
 from .editions import PAST
-from .index_state import INDEXED_PATH, NO_INDEX, index_ready
+from .index_state import INDEXED_PATH, index_ready
 from .paragraphs import find_targets, read
-from .paths import STANDARDS_DIR
+from .paths import HOME, STANDARDS_DIR
 
 DELAY = 1.0  # 한국회계기준원에 요청을 보내는 간격(초)
 
@@ -116,6 +119,24 @@ def _index(targets: dict[str, Path], versions: dict[str, str], year: int | None)
     return failures
 
 
+@contextmanager
+def alone() -> Iterator[bool]:
+    """setup 을 한 번에 하나만 돌린다. 다른 창이나 앱에서 돌고 있으면 False 를 준다. 꺼지면 운영체제가 자물쇠를 푼다."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    with (HOME / "setup.lock").open("ab") as f:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            free = True
+        except OSError:
+            free = False
+        yield free
+
+
 def setup(folder: Path | None = None) -> int:
     entries, failures = ([], []) if folder else fetch_files()
     plan = _plan(folder and folder.expanduser().resolve())
@@ -166,10 +187,10 @@ def _name(year: int | None) -> str:
 # ── check ─────────────────────────────────────────────────────────────────
 def check() -> int:
     if not index_ready():
-        print(NO_INDEX)
+        print("아직 색인이 없습니다. `uvx kifrs-mcp setup` 을 먼저 부르세요.")
         return 1
     if not INDEXED_PATH.exists():
-        print(freshness.REREAD)
+        print("색인을 만들다 멈췄거나 옛 버전이 만든 것입니다. `uvx kifrs-mcp setup` 을 다시 부르세요.")
         return 1
     report, errors = freshness.check()
     if not report:

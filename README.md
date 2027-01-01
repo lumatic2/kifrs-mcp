@@ -19,13 +19,26 @@ Claude나 GPT가 K-IFRS, 일반기업회계기준, 특수분야회계기준을 �
 
 ## 설치
 
-Claude Code나 Codex에 이 문장을 붙여 넣으면 AI가 설치하고 연결합니다.
+### Claude 앱
+
+컴퓨터에 설치한 [Claude 앱](https://claude.com/download)에서 쓸 수 있습니다.
+
+1. [kifrs-mcp.mcpb](https://github.com/lumatic2/kifrs-mcp/releases/latest/download/kifrs-mcp.mcpb)를 받으세요.
+2. 설정 → 데스크톱 앱의 맨 아래에서 확장 프로그램 옆의 「관리」를 누르세요.
+3. 받은 파일을 그 화면에 끌어다 놓고 「설치」를 누르세요.
+4. 새 대화에서 「기준서를 받아 줘」라고 말하세요. 한국회계기준원에서 내려받으며 4분쯤 걸립니다.
+
+처음 쓸 때는 앱이 도구를 써도 되는지 묻습니다. 회사의 Team이나 Enterprise 계정은 관리자가 이 설치를 막아 두었을 수 있습니다.
+
+### Claude Code와 Codex
+
+이 문장을 붙여 넣으세요. 설치와 연결은 AI가 합니다.
 
 ```
 https://github.com/lumatic2/kifrs-mcp 를 읽고 kifrs-mcp를 설치해서 연결해 줘
 ```
 
-직접 하려면 [uv](https://docs.astral.sh/uv/)가 필요합니다.
+직접 하려면 [uv](https://docs.astral.sh/uv/)를 먼저 설치하세요.
 
 ```
 uvx kifrs-mcp setup
@@ -42,7 +55,9 @@ codex mcp add kifrs -- uvx kifrs-mcp
 
 붙인 뒤 새로 여는 세션부터 쓸 수 있습니다. Windows 11, macOS 27, Ubuntu 24.04(WSL)에서 확인했습니다.
 
-그 밖의 MCP 클라이언트에는 `uvx kifrs-mcp`를 실행하는 stdio 서버로 등록합니다.
+### 그 밖의 MCP 클라이언트
+
+`uvx kifrs-mcp`를 실행하는 stdio 서버로 등록합니다.
 
 ```json
 { "mcpServers": { "kifrs": { "command": "uvx", "args": ["kifrs-mcp"] } } }
@@ -58,23 +73,24 @@ codex mcp add kifrs -- uvx kifrs-mcp
 
 ## 도구
 
-모두 읽기 전용입니다.
+`setup` 말고는 모두 읽기 전용입니다.
 
 | 도구 | 하는 일 |
 | --- | --- |
+| `setup` | 기준서를 내 컴퓨터로 받아 색인하기. 새 판이 나오면 바뀐 것만 받기 |
 | `list_standards` | 색인한 기준서 목록 |
 | `search` | 본문의 단어로 찾기. 기준서 하나로 좁히기 |
 | `list_sections` | 기준서 하나의 절 차례 |
 | `get_paragraph` | 문단 하나 읽기 |
 | `get_context` | 문단과 앞뒤 문단 읽기 |
 
-어느 도구에나 `year`를 줄 수 있습니다. 회계연도가 시작한 해를 넣으면 그해 판을, 비우면 지금 시행 중인 판을 읽습니다. 찾은 문단에는 그 글이 시행 중인 것을 마지막으로 확인한 날(`as_of`)이 붙습니다.
+읽는 도구에는 모두 `year`를 줄 수 있습니다. 회계연도가 시작한 해를 넣으면 그해 판을, 비우면 지금 시행 중인 판을 읽습니다. 찾은 문단에는 그 글이 시행 중인 것을 마지막으로 확인한 날(`as_of`)이 붙습니다.
 
 검색은 뜻이 아니라 단어로 찾습니다. 본문에 나올 법한 회계 용어를 넣어야 잘 찾습니다. 결론도출근거와 사례보다 본문과 부록에 높은 점수를 줍니다.
 
 ## 새 판이 나오면
 
-서버는 켜져 있는 동안 하루에 한 번 한국회계기준원 게시판의 목록을 읽어 내 색인과 견줍니다. 서버가 인터넷으로 보내는 요청은 이것뿐입니다. 새 판이 올라온 기준서에는 `outdated` 표시가 붙습니다. 그때 `uvx kifrs-mcp setup`을 다시 부르면 바뀐 것만 새로 받습니다.
+서버는 켜져 있는 동안 하루에 한 번 한국회계기준원 게시판의 목록을 읽어 내 색인과 견줍니다. 기준서를 받을 때 말고는 서버가 인터넷으로 보내는 요청은 이것뿐입니다. 새 판이 올라온 기준서에는 `outdated` 표시가 붙고, AI가 그렇다고 알려 줍니다. 그때 「새 판을 받아 줘」라고 하거나 `uvx kifrs-mcp setup`을 다시 부르면 바뀐 것만 새로 받습니다.
 
 직접 확인하려면 `uvx kifrs-mcp check`를 부르세요. 빠진 기준서와 바뀐 기준서를 몇 초 만에 알려 줍니다. `--dir`로 색인했다면 같은 이름으로 다시 올라온 파일은 알아보지 못합니다.
 
@@ -90,19 +106,15 @@ codex mcp add kifrs -- uvx kifrs-mcp
 
 ## 쓰던 버전을 올릴 때
 
+Claude 앱에서는 설치 파일을 새로 받아 같은 화면에 끌어다 놓으세요. Claude Code나 Codex에서 쓰고 있으면 이 명령을 부르세요.
+
 ```
 uvx kifrs-mcp@latest setup
 ```
 
-`uv tool install`로 설치했다면 `uv tool upgrade kifrs-mcp`와 `kifrs-mcp setup`을 차례로 부릅니다. 그 뒤에 새로 여는 세션부터 새 버전을 씁니다.
+`uv tool install`로 설치했다면 `uv tool upgrade kifrs-mcp`와 `kifrs-mcp setup`을 차례로 부르세요. 그 뒤에 새로 여는 세션부터 새 버전을 씁니다.
 
-0.3까지는 PDF를 읽었습니다. 0.4는 같은 게시판의 한글 파일을 새로 받아 읽습니다. 4분쯤 걸립니다. 달라지는 것은 이렇습니다.
-
-- 절 제목이 앞 문단 끝에 붙거나 빠지지 않고, 띄어쓰기와 표가 원문대로 나옵니다.
-- 스캔본이라 읽을 수 없던 일반기업회계기준 제9장(조인트벤처 투자)이 들어옵니다. 한글 파일로만 올라와 있던 영문 재무제표 양식과 해석 57-6(기업집단결합재무제표준칙 사례)도 들어옵니다.
-- 문단에 붙던 PDF 쪽 번호(`page`)가 없어지고, `--pdf-dir`는 `--dir`로 바뀝니다.
-
-전에 받은 PDF는 더 쓰지 않습니다. `setup`이 끝날 때 알려 주는 폴더에서 지워도 됩니다.
+0.3까지는 PDF를 읽었습니다. 지금은 같은 게시판의 한글 파일을 받아 읽으므로 처음 한 번은 모두 새로 받습니다. 전에 받은 PDF는 더 쓰지 않습니다. `setup`이 끝날 때 알려 주는 폴더에서 지워도 됩니다.
 
 ## 라이선스
 

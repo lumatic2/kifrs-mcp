@@ -1,0 +1,6 @@
+# Claude 앱이 이 파일을 읽고 kifrs-mcp 와 그 부품을 받는다
+[project]
+name = "kifrs-mcp-for-claude"
+version = "0"
+requires-python = ">=3.11"
+dependencies = ["kifrs-mcp==0.5.0"]

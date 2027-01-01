@@ -14,8 +14,9 @@ from .paths import DRIFT_DIR
 STATUS_PATH = DRIFT_DIR / "status.json"
 EVERY = timedelta(days=1)
 RETRY = timedelta(hours=1)  # 게시판을 읽지 못했을 때
-OUTDATED = "게시판의 지금 판과 다르다. 터미널에서 `uvx kifrs-mcp setup` 을 다시 실행하면 바뀐 것만 새로 받는다."
-REREAD = "색인을 만들다 멈췄거나 옛 버전이 만든 것이라 빠지거나 잘못 나뉜 글이 있다. 터미널에서 `uvx kifrs-mcp setup` 을 다시 실행한다."
+OUTDATED = "게시판의 지금 판과 다르다. setup 을 부르거나 터미널에서 `uvx kifrs-mcp setup` 을 실행하면 바뀐 것만 새로 받는다."
+REREAD = ("색인이 아직 다 되지 않았거나 옛 버전이 만든 것이라 빠지거나 잘못 나뉜 글이 있다. "
+          "setup 을 부르거나 터미널에서 `uvx kifrs-mcp setup` 을 실행한다.")
 
 _tried: datetime | None = None
 

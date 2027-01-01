@@ -1,18 +1,22 @@
 """MCP 서버: 단어 검색과 문단 읽기."""
 from __future__ import annotations
 
+import asyncio
 from contextlib import contextmanager
 from typing import Annotated
 
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
-from . import __version__, editions, freshness, revisions, store
-from .index_state import NO_INDEX, index_ready
+from . import __version__, background, editions, freshness, revisions, store
+from .index_state import index_ready
 
 # 읽기 전용 표시가 없으면 codex 가 승인 없이 부르지 못한다
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
+DOWNLOADS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}
+PATIENCE = 45  # setup 을 한 번 부를 때 기다리는 시간(초). 60초가 지나면 끊는 앱이 있다
+HOW = "기준서를 받아도 되는지 사용자에게 묻고 setup 을 부르세요. 터미널에서 `uvx kifrs-mcp setup` 을 실행해도 됩니다."
 
 mcp = FastMCP("kifrs", version=__version__, instructions="""\
 한국채택국제회계기준(K-IFRS)과 일반기업회계기준의 본문을 찾아 읽는다. 기억으로 답하지 말고 문단을 읽은 뒤 기준서와 문단 번호를 댄다.
@@ -38,7 +42,7 @@ def _edition(year: int | None, standard: str | None = None):
         raise ToolError(str(e))
     with store.edition(past):
         if not index_ready():
-            raise ToolError(f"{past}년판의 색인이 없습니다. 터미널에서 `uvx kifrs-mcp setup` 을 실행하세요." if past else NO_INDEX)
+            raise ToolError(f"{past}년판의 색인이 없습니다. {HOW}" if past else f"아직 색인이 없습니다. {HOW}")
         if standard and not store.has_standard(standard):
             raise ToolError(_elsewhere(standard, past))
         freshness.watch(status)
@@ -88,3 +92,17 @@ def get_context(standard: str, no: str, around: int = 2, year: Year = None) -> l
     """문단과 앞뒤 문단의 본문."""
     with _edition(year, standard) as label:
         return label(store.get_context(standard, no, around))
+
+
+@mcp.tool(output_schema=None, annotations=DOWNLOADS)
+async def setup(ctx: Context) -> str:
+    """한국회계기준원 게시판에서 기준서를 이 컴퓨터로 받아 색인한다. 처음 한 번, 그리고 새 판이 나왔을 때 쓴다. \
+4분쯤 걸리고 디스크를 150MB쯤 쓴다. 사용자가 받아 달라고 하지 않았으면 먼저 묻는다. 받는 중이라고 답하면, 끝났다고 할 때까지 다시 부른다."""
+    background.start()
+    for second in range(PATIENCE):
+        if (code := background.ended()) is not None:
+            head = "끝났습니다." if code == 0 else "다 받지 못했습니다. setup 을 다시 부르면 남은 것만 합니다."
+            return f"{head}\n{background.summary()}"
+        await ctx.report_progress(second, message=background.progress())
+        await asyncio.sleep(1)
+    return f"받는 중입니다({background.progress()}). setup 을 다시 불러 끝났는지 보세요."

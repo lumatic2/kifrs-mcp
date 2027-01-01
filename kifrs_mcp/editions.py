@@ -25,6 +25,7 @@ def choose(year: int | None, synced_on: str | None = None) -> int | None:
     if year > max(PAST):
         if not (synced_on and year < int(synced_on[:4])):
             return None
-        raise ValueError(f"{year}년판은 이 버전에 없습니다. 터미널에서 `uvx kifrs-mcp@latest setup` 을 실행하면 새 버전으로 받습니다.")
+        raise ValueError(f"{year}년판은 이 버전에 없습니다. 터미널에서 `uvx kifrs-mcp@latest setup` 을 실행하거나, "
+                         "Claude 앱에 설치했다면 https://kifrs.askewly.com 에서 새 설치 파일을 받으세요.")
     raise ValueError(f"{year}년판은 없습니다. 지난 판은 {', '.join(f'{y}년판' for y in PAST)}이 있고, "
                      "year 를 비우면 지금 시행 중인 판입니다.")
